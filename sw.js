@@ -1,6 +1,6 @@
 // Network-first service worker: works offline after the first visit, never serves stale code when online.
 // Survive the Airport (Meadowfield Zombies) uses its own cache name so it never clashes with Meadowfield.
-const CACHE = 'mfz-v3';
+const CACHE = 'mfz-v4';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil((async () => {
   for (const k of await caches.keys()) if (k.startsWith('mfz-') && k !== CACHE) await caches.delete(k);

@@ -73,6 +73,8 @@
   <div id="sPrompt" class="prompt hidden"><div id="sPromptTxt"></div><div id="sPromptBar" class="pbar hidden"><i id="sPromptFill"></i></div></div>
   <div id="sPass" class="spass hidden"></div>
   <div id="sPanel" class="spanel hidden"></div>
+  <div id="sDown" class="sdown hidden"></div>
+  <div id="sNet" class="snet hidden"></div>
   <div id="sSleep" class="ssleep"></div>
 </div>
 <div id="store" class="store hidden"></div>
@@ -111,11 +113,12 @@
 <div id="coop" class="screen hidden">
   <div class="mcard">
     <div class="sh"><button class="back" data-back>‹ Back</button><span>Co-op (up to 4)</span></div>
-    <button class="big red" id="hostBtn">Host a game</button>
+    <button class="big red" id="hostSurvBtn">Host Survival <small id="hostSurvSub">new airport</small></button>
+    <button class="big" id="hostBtn">Host Rounds</button>
     <div class="or">or join a friend</div>
     <div class="joinrow"><input id="codeIn" maxlength="6" placeholder="ROOM CODE" autocomplete="off"><button class="big" id="joinBtn">Join</button></div>
     <label class="chk"><input type="checkbox" id="localChk"> Same computer (two browser tabs, no internet needed)</label>
-    <div class="fine" id="coopNote">The host shares the 5-letter room code shown at the top right of their screen. Online rooms use the same live service as Meadowfield co-op.</div>
+    <div class="fine" id="coopNote">The host shares the 5-letter room code shown on their screen; joining picks up whichever mode they host (Survival or Rounds). In Survival the host's save is the shared world, and each player keeps their own suitcase, stats and skills. Online rooms use the same live service as Meadowfield co-op.</div>
   </div>
 </div>
 

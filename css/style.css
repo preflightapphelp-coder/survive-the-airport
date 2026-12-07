@@ -329,3 +329,7 @@ body.cinema, body.cinema canvas#gl { cursor: none; }
 .bcell { width: 62px; font-size: 10px; } .bcell i { font-size: 9px; }
 .bbar { max-width: calc(96vw - 30px); }
 .phead .pk { white-space: normal; text-align: right; max-width: 45%; }
+.sdown { position: absolute; left: 50%; top: 36%; transform: translateX(-50%); font-family: var(--display); font-size: 26px; letter-spacing: 1.5px; color: #FF6A55; text-shadow: 0 2px 6px #000; text-align: center; }
+.snet { position: absolute; left: 20px; top: 16px; font-size: 12px; font-weight: 800; background: rgba(10, 8, 8, .55); padding: 4px 10px; border-radius: 7px; border: 1px solid rgba(99, 196, 110, .5); }
+.snet.warn { border-color: rgba(224, 57, 44, .7); }
+#labels .tag .hpb i { background: #63C46E; }

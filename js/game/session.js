@@ -88,6 +88,7 @@ export class Session {
       else if (ev === 'bye' && !p.host) { this.world.players.delete(p.id); this.guests.delete(p.id); this.hud.toast(`${P.name} left`); this.world.checkOver(); }
     } else if (this.mode === 'guest') {
       if (ev === 'welcome' && p.to === this.myId) {
+        if (p.mode === 'survival') { this.app.joinSurvivalGuest(this.myId); return; }
         if (!this.welcomed) { this.welcomed = true; this.me.x = p.x; this.me.z = p.z; this.cam.follow(p.x, 0, p.z, 1, true); this.hud.toast('Joined the host’s game', 'good'); this.app.onJoined && this.app.onJoined(); }
       } else if (ev === 'full' && p.to === this.myId) { this.app.leave('That room is full (4 players).'); }
       else if (ev === 'deny' && p.to === this.myId) { this.snd.denied(); this.hud.toast(p.why || 'Can’t buy that', 'bad'); }

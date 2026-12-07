@@ -1,141 +1,282 @@
 // The story airliner ("Meadowfield Air"): one model used both in the opening cutscene and parked at the east apron gate.
 // Built in its own frame at final size: origin on the ground under the wing box, nose toward +z, its right side is -x.
+// Build 3b: a roomier twin-aisle cabin (2-2-2, taller ceiling, more legroom) and a real wing: a swept, tapered airfoil
+// loft with thickness, panel lines and a bare-metal leading edge, a winglet, nacelle and pylon, nav and strobe lights,
+// and separate leading-edge slats, Fowler flaps and spoilers that the cutscene extends on approach and touchdown.
 // Parts: shell (fuselage skin, hidden while the camera is inside), rest (wings, engines, tail, gear), cabin (the
-// interior: floor, walls with real window openings, bins, seats, galleys), the two doors and the evacuation slide.
-import { MB, shade } from '../engine/mesh.js';
+// interior), the two doors, the evacuation slide, the high-lift parts (flapL/R, slatL/R, spoilL/R) and the strobes.
+import { MB, hex } from '../engine/mesh.js';
+import { trs, mul } from '../engine/math.js';
 
 export const AIR = {
-  R: 3.6, FY: 5.3, FLOOR: 3.3, CEIL: 8.1, WALL: 3.15,
-  rows: Array.from({ length: 13 }, (_, i) => 12.2 - 2.2 * i),         // seat row z (row 0 at the front)
-  seatX: [-2.45, -1.35, 1.35, 2.45],                                   // right window, right aisle, left aisle, left window
-  frontDoor: { side: 1, z0: 14, z1: 16.2 },                            // left side (+x), forward
-  rearDoor: { side: -1, z0: -18.6, z1: -16.4 },                        // right side (-x), aft: the slide goes out here
-  mySeat: { x: -2.45, row: 10 },
-  slideEnd: [-15.2, 0, -17.5],                                        // where the slide meets the ramp (local)
+  R: 5.2, FY: 6.9, FLOOR: 5.0, CEIL: 10.7, WALL: 4.75,
+  rows: Array.from({ length: 11 }, (_, i) => 12.6 - 2.6 * i),          // seat row z (row 0 at the front), roomier pitch
+  seatX: [-3.9, -2.9, -0.5, 0.5, 2.9, 3.9],                            // right window, right aisle | centre pair | left aisle, left window
+  aisles: [-1.7, 1.7],
+  frontDoor: { side: 1, z0: 14.2, z1: 16.6 },                          // left side (+x), forward
+  rearDoor: { side: -1, z0: -18.7, z1: -16.3 },                        // right side (-x), aft: the slide goes out here
+  mySeat: { x: -3.9, row: 8 },
+  slideEnd: [-22.8, 0, -17.5],                                        // where the slide meets the ramp (local)
+  axeMount: [-1.2, 0, -19.5],                                          // fire axe on the rear galley bulkhead (x, y from FLOOR, z)
 };
 export const LIVERY = { body: '#F4F3EE', blue: '#2C5F9E', gold: '#E0B23A', glass: '#2E4562' };
+
+// ---------------------------------------------------------------- the wing (shared numbers; sd = +1 left wing, -1 right wing)
+const WING = { x0: 4.4, x1: 24.6, y0: 4.0, y1: 5.5, le0: 3.6, le1: -8.4, c0: 10.6, c1: 3.0, t0: 1.15, t1: 0.34 };
+const lerp = (a, b, k) => a + (b - a) * k;
+function half(c, T) { const s = Math.sqrt(Math.max(0, c)); return (T / 0.2) * (0.2969 * s - 0.126 * c - 0.3516 * c * c + 0.2843 * c * c * c - 0.1036 * c * c * c * c); }
+// a point on the wing surface: s spanwise 0..1, c chordwise 0..1 (leading edge 0), side +1 upper / -1 lower
+function wingPt(sd, s, c, side, tScale = 1) {
+  const x = sd * lerp(WING.x0, WING.x1, s), chord = lerp(WING.c0, WING.c1, s), T = lerp(WING.t0, WING.t1, s) * tScale;
+  const camber = T * 0.16 * Math.sin(Math.PI * Math.min(1, c));
+  const y = lerp(WING.y0, WING.y1, s) + camber + (side > 0 ? half(c, T) : -half(c, T) * 0.72);
+  return [x, y, lerp(WING.le0, WING.le1, s) - c * chord];
+}
+// loft a patch of the wing surface between span s0..s1 and chord c0..c1 (one side); col(s, c) gives the colour
+function loft(mb, sd, s0, s1, c0, c1, side, col, o = {}) {
+  const ns = o.ns || Math.max(2, Math.ceil((s1 - s0) * 10)), nc = o.nc || 10, ts = o.tScale || 1, dy = o.dy || 0, dz = o.dz || 0, xf = o.xf;
+  const cs = []; for (let j = 0; j <= nc; j++) { const u = j / nc; cs.push(c0 + (c1 - c0) * (o.cosine === false ? u : (1 - Math.cos(u * Math.PI)) / 2)); }
+  const P = (s, c) => { let p = wingPt(sd, s, c, side, ts); p = [p[0], p[1] + dy, p[2] + dz]; return xf ? xf(p) : p; };
+  for (let i = 0; i < ns; i++) {
+    const sa = lerp(s0, s1, i / ns), sb = lerp(s0, s1, (i + 1) / ns);
+    for (let j = 0; j < nc; j++) {
+      const a = P(sa, cs[j]), b = P(sb, cs[j]), c = P(sb, cs[j + 1]), d = P(sa, cs[j + 1]);
+      const k = col((sa + sb) / 2, (cs[j] + cs[j + 1]) / 2);
+      quad(mb, a, b, c, d, k, side);
+    }
+  }
+}
+// two triangles with a normal that faces `up` (+1: +y side, -1: -y side; 0: as wound)
+function quad(mb, a, b, c, d, col, up = 0) {
+  col = Array.isArray(col) ? col : hex(col);
+  const tri = (p, q, r) => {
+    const ux = q[0] - p[0], uy = q[1] - p[1], uz = q[2] - p[2], vx = r[0] - p[0], vy = r[1] - p[1], vz = r[2] - p[2];
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
+    if ((up > 0 && ny < 0) || (up < 0 && ny > 0)) { nx = -nx; ny = -ny; nz = -nz; }
+    mb.p.push(...p, ...q, ...r); mb.n.push(nx, ny, nz, nx, ny, nz, nx, ny, nz); mb.c.push(...col, ...col, ...col); mb.e.push(0, 0, 0);
+  };
+  tri(a, b, c); tri(a, c, d);
+}
+const shadeC = (h, f) => { const c = hex(h); return [c[0] * f, c[1] * f, c[2] * f]; };
+// rotation about an arbitrary axis through point p (Rodrigues), as a column-major 4x4
+function axisRot(p, ax, ang) {
+  const l = Math.hypot(...ax), x = ax[0] / l, y = ax[1] / l, z = ax[2] / l, c = Math.cos(ang), s = Math.sin(ang), t = 1 - c;
+  const R = [t * x * x + c, t * x * y + s * z, t * x * z - s * y, 0, t * x * y - s * z, t * y * y + c, t * y * z + s * x, 0, t * x * z + s * y, t * y * z - s * x, t * z * z + c, 0, 0, 0, 0, 1];
+  return mul(mul(trs(p[0], p[1], p[2]), R), trs(-p[0], -p[1], -p[2]));
+}
+const apply = (m, p) => [m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13], m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14]];
+// deployment of a moving surface: hinge line through a..b, rotation sign chosen so `probe` moves the way it should
+function hingeOf(a, b, probe, wantDown) {
+  const ax = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+  const t = apply(axisRot(a, ax, 0.3), probe);
+  const sign = (t[1] < probe[1]) === wantDown ? 1 : -1;
+  return { a, ax, sign };
+}
+export const HIGHLIFT = {};   // per part: { hinge, move: [dx,dy,dz] full travel, ang: full rotation }
+// matrix for a part at deployment k (0 retracted .. 1 full)
+export function deployM(key, k) {
+  const H = HIGHLIFT[key]; if (!H || k <= 0) return null;
+  const R = axisRot(H.hinge.a, H.hinge.ax, H.hinge.sign * H.ang * k);
+  return mul(trs(H.move[0] * k, H.move[1] * k, H.move[2] * k), R);
+}
+
+function buildWing(rest, parts, sd) {
+  const key = sd > 0 ? 'L' : 'R';
+  const top = '#DADDE1', topB = '#D2D6DB', bot = '#B8BEC6', edge = '#C7CCD2', walk = '#C9CDD2';
+  // upper surface: bare-metal leading edge, then alternating panels, a slightly darker walkway near the root
+  loft(rest, sd, 0, 1, 0, 1, 1, (s, c) => c < 0.06 ? shadeC(edge, 1.02) : shadeC(((Math.floor(s * 8) + Math.floor(c * 4)) % 2) ? top : topB, s < 0.12 && c > 0.15 && c < 0.6 ? 0.95 : 1 - 0.05 * c), { ns: 16, nc: 16 });
+  loft(rest, sd, 0, 1, 0, 1, -1, (s, c) => shadeC(bot, 0.95 + 0.06 * Math.sin(s * 30)), { ns: 12, nc: 12 });
+  // tip cap and trailing edge strip
+  const capN = 10; for (let j = 0; j < capN; j++) { const c0 = j / capN, c1 = (j + 1) / capN; quad(rest, wingPt(sd, 1, c0, 1), wingPt(sd, 1, c1, 1), wingPt(sd, 1, c1, -1), wingPt(sd, 1, c0, -1), top, 0); }
+  // panel lines (thin dark strips just above the skin): spars, ribs and the flap/aileron/spoiler gaps
+  const line = (s0, c0, s1, c1, w = 0.05) => { const n = 16; for (let i = 0; i < n; i++) { const sa = lerp(s0, s1, i / n), sb = lerp(s0, s1, (i + 1) / n), ca = lerp(c0, c1, i / n), cb = lerp(c0, c1, (i + 1) / n); const A = wingPt(sd, sa, ca, 1), B = wingPt(sd, sb, cb, 1); const dx = B[0] - A[0], dz = B[2] - A[2], L = Math.hypot(dx, dz) || 1, px = -dz / L * w / 2, pz = dx / L * w / 2; quad(rest, [A[0] + px, A[1] + 0.025, A[2] + pz], [B[0] + px, B[1] + 0.025, B[2] + pz], [B[0] - px, B[1] + 0.025, B[2] - pz], [A[0] - px, A[1] + 0.025, A[2] - pz], '#8E949C', 1); } };
+  line(0.02, 0.12, 0.98, 0.12); line(0.02, 0.66, 0.98, 0.7); line(0.05, 0.72, 0.75, 0.72); line(0.75, 0.7, 0.98, 0.7);
+  for (const s of [0.2, 0.35, 0.5, 0.62, 0.75, 0.88]) line(s, 0.12, s, 0.66, 0.035);
+  for (const s of [0.15, 0.28, 0.42, 0.55]) line(s, 0.55, s, 0.68, 0.04);
+  line(0.15, 0.55, 0.55, 0.55, 0.04);
+  // aileron: a darker panel outboard on the trailing edge (fixed)
+  loft(rest, sd, 0.77, 0.97, 0.74, 1, 1, () => shadeC('#C8CCD2', 0.96), { ns: 4, nc: 4, dy: 0.012 });
+  // flap track fairings ("canoes") under the wing
+  for (const s of [0.22, 0.42, 0.6]) { const p = wingPt(sd, s, 0.78, -1); rest.box(p[0], p[1] - 0.55, p[2] - 0.4, 0.35, 0.55, 2.8, '#AEB4BC', { rx: -0.08 }); rest.cone(p[0], p[1] - 0.28, p[2] - 1.8, 0.4, 1.0, '#AEB4BC', { rx: -Math.PI / 2, seg: 8 }); }
+  // winglet: a canted, swept fin
+  { const r0 = wingPt(sd, 1, 0.02, 1), r1 = wingPt(sd, 1, 0.98, 1), th = 0.09;
+    const tipLE = [r0[0] + sd * 0.7, r0[1] + 3.1, r0[2] - 2.0], tipTE = [r1[0] + sd * 0.7, r1[1] + 3.1, r1[2] - 0.5];
+    for (const o of [-th, th]) quad(rest, [r0[0] + o, r0[1], r0[2]], [r1[0] + o, r1[1], r1[2]], [tipTE[0] + o, tipTE[1], tipTE[2]], [tipLE[0] + o, tipLE[1], tipLE[2]], LIVERY.blue, 0);
+    quad(rest, [r0[0] - th, r0[1], r0[2]], [r0[0] + th, r0[1], r0[2]], [tipLE[0] + th, tipLE[1], tipLE[2]], [tipLE[0] - th, tipLE[1], tipLE[2]], '#24507F', 0);
+    quad(rest, [tipLE[0] - th, tipLE[1], tipLE[2]], [tipLE[0] + th, tipLE[1], tipLE[2]], [tipTE[0] + th, tipTE[1], tipTE[2]], [tipTE[0] - th, tipTE[1], tipTE[2]], '#24507F', 0);
+    const g0 = [lerp(r0[0], tipLE[0], 0.55), lerp(r0[1], tipLE[1], 0.55), lerp(r0[2], tipLE[2], 0.55)], g1 = [lerp(r1[0], tipTE[0], 0.55), lerp(r1[1], tipTE[1], 0.55), lerp(r1[2], tipTE[2], 0.55)];
+    for (const o of [-th - 0.01, th + 0.01]) quad(rest, [g0[0] + o, g0[1], g0[2]], [g1[0] + o, g1[1], g1[2]], [g1[0] + o, g1[1] + 0.35, g1[2]], [g0[0] + o, g0[1] + 0.35, g0[2]], LIVERY.gold, 0);
+    // nav light at the tip leading edge (left red, right green); the strobe sits at the tip trailing edge
+    const nl = wingPt(sd, 1, 0.04, 1); rest.sph(nl[0] + sd * 0.05, nl[1] - 0.1, nl[2] + 0.1, 0.28, 0.22, 0.4, sd > 0 ? '#FF3B3B' : '#2DE36A', { emi: 2.2, lo: true });
+    const sl = wingPt(sd, 1, 0.97, 1); parts.strobe.sph(sl[0] + sd * 0.05, sl[1] - 0.05, sl[2] - 0.1, 0.32, 0.26, 0.32, '#FFFFFF', { emi: 4, lo: true });
+  }
+  // ---- moving surfaces, built in place (retracted: tucked inside the wing) with their hinge and travel
+  const slat = parts['slat' + key], flap = parts['flap' + key], spoil = parts['spoil' + key];
+  // leading-edge slats: s 0.24..0.96, the nose of the airfoil
+  const SB = -0.06, sp = (s, c, side) => { const p = wingPt(sd, s, c, side, 0.88); return [p[0], p[1], p[2] + SB]; };
+  loft(slat, sd, 0.24, 0.96, 0, 0.11, 1, () => shadeC('#CDD1D6', 1.02), { ns: 8, nc: 5, tScale: 0.88, dz: SB });
+  loft(slat, sd, 0.24, 0.96, 0, 0.11, -1, () => shadeC('#B8BEC6', 1), { ns: 8, nc: 4, tScale: 0.88, dz: SB });
+  for (const s of [0.24, 0.96]) for (let j = 0; j < 4; j++) { const c0 = 0.11 * j / 4, c1 = 0.11 * (j + 1) / 4; quad(slat, sp(s, c0, 1), sp(s, c1, 1), sp(s, c1, -1), sp(s, c0, -1), '#B0B6BE', 0); }
+  { const a = wingPt(sd, 0.24, 0.1, -1), b = wingPt(sd, 0.96, 0.1, -1), fwd = [0, 0, 1];
+    const chordMid = lerp(WING.c0, WING.c1, 0.6);
+    HIGHLIFT['slat' + key] = { hinge: hingeOf(a, b, wingPt(sd, 0.6, 0, 1), true), ang: 0.42, move: [fwd[0], -0.25, chordMid * 0.08] }; }
+  // Fowler flaps: inboard s 0.05..0.72, the rear 27% of the chord, slightly thinner so they hide inside the wing
+  const fc0 = 0.73, fc1 = 0.982;
+  loft(flap, sd, 0.05, 0.72, fc0, fc1, 1, (s, c) => shadeC(((Math.floor(s * 6)) % 2) ? '#D3D7DC' : '#CBD0D6', 1), { ns: 8, nc: 5, tScale: 0.8 });
+  loft(flap, sd, 0.05, 0.72, fc0, fc1, -1, () => shadeC('#B3B9C1', 1), { ns: 8, nc: 4, tScale: 0.8 });
+  for (const s of [0.05, 0.72]) for (let j = 0; j < 4; j++) { const c0 = lerp(fc0, fc1, j / 4), c1 = lerp(fc0, fc1, (j + 1) / 4); quad(flap, wingPt(sd, s, c0, 1, 0.8), wingPt(sd, s, c1, 1, 0.8), wingPt(sd, s, c1, -1, 0.8), wingPt(sd, s, c0, -1, 0.8), '#A9AFB7', 0); }
+  { const a = wingPt(sd, 0.05, fc0, -1), b = wingPt(sd, 0.72, fc0, -1), dir = [wingPt(sd, 0.4, 1, 1), wingPt(sd, 0.4, 0, 1)].reduce((p, q) => [p[0] - q[0], 0, p[2] - q[2]]);
+    const L = Math.hypot(dir[0], dir[2]), travel = lerp(WING.c0, WING.c1, 0.4) * 0.24;
+    HIGHLIFT['flap' + key] = { hinge: hingeOf(a, b, wingPt(sd, 0.4, 1, 1), true), ang: 0.55, move: [dir[0] / L * travel, -0.45, dir[2] / L * travel] }; }
+  // spoilers: four panels on the upper surface in front of the flaps (just under the skin when stowed)
+  for (const [s0, s1] of [[0.14, 0.26], [0.27, 0.39], [0.4, 0.52], [0.53, 0.65]]) {
+    loft(spoil, sd, s0, s1, 0.56, 0.71, 1, () => shadeC('#D0D4D9', 0.97), { ns: 2, nc: 3, dy: -0.015 });
+    loft(spoil, sd, s0, s1, 0.56, 0.71, -1, () => shadeC('#9EA4AC', 1), { ns: 2, nc: 2, dy: -0.11, tScale: 1 });
+  }
+  { const a = wingPt(sd, 0.14, 0.56, 1), b = wingPt(sd, 0.65, 0.56, 1);
+    HIGHLIFT['spoil' + key] = { hinge: hingeOf(a, b, wingPt(sd, 0.4, 0.71, 1), false), ang: 0.8, move: [0, 0.02, 0] }; }
+}
 
 export function buildAirliner() {
   const { R, FY, FLOOR, CEIL, WALL } = AIR, W = LIVERY.body;
   const shell = new MB(), rest = new MB(), cabin = new MB(), doorF = new MB(), doorR = new MB(), slide = new MB();
+  const parts = { flapL: new MB(), flapR: new MB(), slatL: new MB(), slatR: new MB(), spoilL: new MB(), spoilR: new MB(), strobe: new MB() };
   // ---------------- shell
-  shell.cyl(0, FY, -1, R * 2, 38, W, { axis: 'z', seg: 20 });
-  shell.sph(0, FY - 0.15, 18, R * 2, R * 1.92, 14, W);
-  shell.cyl(0, FY + 0.35, -26, R * 1.94, 12, W, { axis: 'z', top: 0.22, ry: Math.PI, seg: 20 });
+  shell.cyl(0, FY, -1, R * 2, 40, W, { axis: 'z', seg: 28 });
+  shell.sph(0, FY - 0.2, 18.6, R * 2, R * 1.92, 15, W);
+  shell.cyl(0, FY + 0.5, -27, R * 1.94, 12, W, { axis: 'z', top: 0.22, ry: Math.PI, seg: 28 });
   for (const sx of [-1, 1]) {
-    shell.box(sx * 1.05, FY + 1.35, 22.2, 1.3, 0.6, 1.2, LIVERY.glass, { ry: sx * 0.5, rx: -0.4, emi: 0.25 });   // cockpit windows
-    const x = sx * (R - 0.02);
-    for (const z of AIR.rows) shell.box(x, FY + 0.15, z, 0.1, 0.9, 0.7, LIVERY.glass, { emi: 0.45 });
-    shell.box(x * 1.002, FY - 1.25, -1, 0.05, 0.42, 40, LIVERY.blue);                                         // cheatline
-    shell.box(x * 1.003, FY - 0.86, -1, 0.04, 0.12, 40, LIVERY.gold);
-    for (const zc of [15.1, -17.5]) {   // door outlines both sides
-      shell.box(x * 1.004, FLOOR + 1.9, zc - 1.1, 0.06, 3.9, 0.1, '#B5B8BE'); shell.box(x * 1.004, FLOOR + 1.9, zc + 1.1, 0.06, 3.9, 0.1, '#B5B8BE');
-      shell.box(x * 1.004, FLOOR + 5.75, zc, 0.06, 0.1, 2.3, '#B5B8BE');
+    shell.box(sx * 1.5, FY + 1.85, 23.6, 1.7, 0.75, 1.5, LIVERY.glass, { ry: sx * 0.5, rx: -0.4, emi: 0.25 });   // cockpit windows
+    const x = sx * (R + 0.02);
+    for (const z of AIR.rows) for (const dz of [0, 1.3]) shell.box(x, FY - 0.3, z + dz, 0.12, 1.1, 0.86, LIVERY.glass, { emi: 0.45 });
+    shell.box(sx * R * 1.012, FY - 1.55, -1, 0.06, 0.48, 42, LIVERY.blue);                                         // cheatline
+    shell.box(sx * R * 1.016, FY - 1.12, -1, 0.05, 0.14, 42, LIVERY.gold);
+    for (const zc of [15.4, -17.5]) {   // door outlines both sides
+      shell.box(x * 1.004, FLOOR + 2.3, zc - 1.25, 0.07, 4.6, 0.1, '#B5B8BE'); shell.box(x * 1.004, FLOOR + 2.3, zc + 1.25, 0.07, 4.6, 0.1, '#B5B8BE');
     }
   }
-  shell.box(0, FY - R * 0.96, -1, R * 1.1, 0.3, 36, '#C8CBD1');   // belly
+  shell.box(0, FY - R * 0.97, -1, R * 1.1, 0.3, 38, '#C8CBD1');   // belly
+  shell.box(0, FY - R * 0.9, -2.5, 9.0, 1.1, 13, '#D6D8DC');       // wing-to-body fairing
   // ---------------- rest: wings, engines, tail, gear, lights
-  const wingCol = '#E2E3E0';
   for (const sd of [-1, 1]) {
-    rest.box(sd * 12.3, 2.75, -1.8, 23, 0.75, 7.9, wingCol, { ry: sd * 0.42, rz: sd * 0.06 });
-    rest.box(sd * 12.0, 2.62, -6.0, 18, 0.32, 1.6, '#C9CBCF', { ry: sd * 0.42, rz: sd * 0.06 });   // flaps
-    rest.box(sd * 22.6, 3.6, -10.3, 0.35, 2.4, 2.0, LIVERY.blue, { ry: sd * 0.42, rx: -0.3 });   // winglets
-    rest.sph(sd * 22.8, 3.5, -10.0, 0.4, 0.4, 0.4, sd > 0 ? '#FF3B3B' : '#2DE36A', { emi: 1.6, lo: true });   // nav lights (left red, right green)
-    const ex = sd * 10.1;
-    rest.cyl(ex, 2.25, 3.4, 3.7, 7.6, '#E8E8E4', { axis: 'z', seg: 14 });
-    rest.cyl(ex, 2.25, 7.25, 3.3, 0.2, '#22252A', { axis: 'z', seg: 14 });
-    rest.cone(ex, 2.25, 7.1, 0.9, 0.7, '#C9CBCF', { rx: Math.PI / 2, seg: 8 });
-    rest.cyl(ex, 2.25, 5.6, 3.74, 0.6, LIVERY.blue, { axis: 'z', seg: 14 });
-    rest.cyl(ex, 2.25, -0.9, 2.4, 1.2, '#8E9298', { axis: 'z', seg: 12, top: 0.7, ry: Math.PI });
-    rest.box(ex, 3.0, 2.2, 0.6, 1.0, 5.4, '#D9D9D4');   // pylon
-    rest.cyl(sd * 2.9, 0.75, -2.6, 1.5, 0.7, '#1A1B1E', { axis: 'x', seg: 12 }); rest.cyl(sd * 2.2, 0.75, -2.6, 1.5, 0.7, '#1A1B1E', { axis: 'x', seg: 12 });   // main gear
-    rest.box(sd * 2.55, 0.75, -2.6, 0.35, FY - R - 0.4, 0.35, '#9AA0A6');
-    rest.box(sd * 9.6, FY + 0.5, -27.2, 11, 0.5, 4.2, W, { ry: sd * 0.5 });   // stabilisers
+    buildWing(rest, parts, sd);
+    // engine: nacelle with an inlet lip, fan face and spinner, a fan cowl line, exhaust and core nozzle; pylon to the wing
+    const ex = sd * 10.1, ey = 2.25, ez = 4.4;
+    rest.cyl(ex, ey, ez, 3.75, 7.4, '#E8E8E4', { axis: 'z', seg: 24 });
+    rest.cyl(ex, ey, ez + 3.75, 3.85, 0.32, '#C9CDD2', { axis: 'z', seg: 24 });              // inlet lip
+    rest.cyl(ex, ey, ez + 3.9, 3.1, 0.06, '#1C1E22', { axis: 'z', seg: 24 });                // fan face
+    rest.cone(ex, ey, ez + 3.4, 1.1, 0.9, '#B9BEC4', { rx: Math.PI / 2, seg: 12 });           // spinner
+    rest.cyl(ex, ey, ez + 1.6, 3.8, 0.08, '#B5B9BF', { axis: 'z', seg: 24 });                // cowl seam
+    rest.cyl(ex, ey, ez + 0.9, 3.78, 0.55, LIVERY.blue, { axis: 'z', seg: 24 });
+    rest.cyl(ex, ey, ez - 4.2, 2.9, 1.2, '#9EA3AA', { axis: 'z', seg: 18, top: 0.78, ry: Math.PI });   // exhaust
+    rest.cone(ex, ey, ez - 4.8, 1.3, 1.6, '#6E7278', { rx: -Math.PI / 2, seg: 12 });           // core plug
+    const wp = wingPt(sd, (10.1 - WING.x0) / (WING.x1 - WING.x0), 0.2, -1);
+    rest.box(ex, ey + 1.6, ez - 0.6, 0.5, wp[1] - ey - 1.5, 6.2, '#D9D9D4', { rx: 0.08 });     // pylon
+    rest.box(ex, ey + 1.7, ez - 3.6, 0.4, 0.9, 2.6, '#CFD1D4', { rx: 0.35 });
+    // main gear: two-wheel bogie under the wing root
+    for (const dx of [-0.55, 0.55]) for (const dz of [-0.75, 0.75]) rest.cyl(sd * 3.6 + dx, 0.8, -3.6 + dz, 1.6, 0.5, '#1A1B1E', { axis: 'x', seg: 14 });
+    rest.box(sd * 3.6, 0.8, -3.6, 0.4, WING.y0 - 1.2, 0.4, '#9AA0A6'); rest.box(sd * 3.6, 0.65, -3.6, 1.6, 0.25, 2.0, '#7C8288');
+    rest.box(sd * 11.5, FY + 0.6, -28.3, 13, 0.55, 4.8, W, { ry: sd * 0.5 });                // stabilisers
+    rest.box(sd * 17.1, FY + 0.62, -31.3, 1.9, 0.4, 1.4, LIVERY.blue, { ry: sd * 0.5 });
   }
-  rest.cyl(0, 0.55, 17.2, 1.1, 0.9, '#1A1B1E', { axis: 'x', seg: 10 }); rest.box(0, 0.55, 17.2, 0.3, FY - R - 0.5, 0.3, '#9AA0A6');   // nose gear
-  rest.box(0, FY + 2.6, -24.5, 0.9, 11.5, 7.2, LIVERY.blue, { rx: -0.55 });                        // fin
-  rest.box(0, FY + 9.6, -30.4, 0.95, 1.6, 3.2, LIVERY.gold, { rx: -0.55 });
-  rest.cyl(0.5, FY + 6.2, -27.2, 2.6, 0.06, W, { axis: 'x', seg: 12 }); rest.cyl(-0.5, FY + 6.2, -27.2, 2.6, 0.06, W, { axis: 'x', seg: 12 });   // tail roundel
-  rest.cyl(0.52, FY + 6.2, -27.2, 1.5, 0.06, LIVERY.gold, { axis: 'x', seg: 10 }); rest.cyl(-0.52, FY + 6.2, -27.2, 1.5, 0.06, LIVERY.gold, { axis: 'x', seg: 10 });
-  rest.sph(0, FY + R, -2, 0.45, 0.3, 0.45, '#FF4A3A', { emi: 2, lo: true }); rest.sph(0, FY - R - 0.05, -2, 0.45, 0.3, 0.45, '#FF4A3A', { emi: 2, lo: true });
+  rest.cyl(0, 0.65, 18.5, 1.25, 1.0, '#1A1B1E', { axis: 'x', seg: 12 }); rest.box(0, 0.65, 18.5, 0.35, FY - R - 0.4, 0.35, '#9AA0A6');   // nose gear
+  rest.box(0, FY + 3.4, -25.8, 1.0, 12.5, 7.8, LIVERY.blue, { rx: -0.55 });                         // fin
+  rest.box(0, FY + 11.1, -32.4, 1.05, 1.7, 3.4, LIVERY.gold, { rx: -0.55 });
+  rest.cyl(0.55, FY + 7.2, -28.6, 2.8, 0.06, W, { axis: 'x', seg: 14 }); rest.cyl(-0.55, FY + 7.2, -28.6, 2.8, 0.06, W, { axis: 'x', seg: 14 });   // tail roundel
+  rest.cyl(0.57, FY + 7.2, -28.6, 1.6, 0.06, LIVERY.gold, { axis: 'x', seg: 12 }); rest.cyl(-0.57, FY + 7.2, -28.6, 1.6, 0.06, LIVERY.gold, { axis: 'x', seg: 12 });
+  rest.sph(0, FY + R, -2, 0.5, 0.32, 0.5, '#FF4A3A', { emi: 2, lo: true }); rest.sph(0, FY - R - 0.05, -2, 0.5, 0.32, 0.5, '#FF4A3A', { emi: 2, lo: true });
 
-  // ---------------- cabin
+  // ---------------- cabin (twin aisle, 2-2-2)
   const carpet = '#36405A', wallC = '#E6E2D8', binC = '#ECEAE4', seatC = '#2B3A5C', seatHi = '#E8E6DE', dark = '#30333A';
-  const e = (c, k = 0.32) => ({ emi: k });
-  cabin.box(0, FLOOR - 0.3, -1.2, WALL * 2 + 0.3, 0.3, 37.2, carpet);
-  cabin.box(0, FLOOR, -1.2, 1.3, 0.02, 36.6, '#46526E');
-  for (let z = -18.8; z < 16.5; z += 1.5) for (const x of [-0.72, 0.72]) cabin.box(x, FLOOR, z, 0.12, 0.05, 0.3, '#C8FFD8', { emi: 1.3 });   // floor path lights
-  cabin.box(0, CEIL, -1.2, WALL * 2 + 0.3, 0.2, 37.2, wallC, e(0, 0.18));
-  for (const sx of [-1, 1]) cabin.box(sx * 1.4, CEIL - 0.08, -1.2, 0.25, 0.08, 35, '#FFE2B0', { emi: 1.3 });   // light strips
-  // side walls with window openings and door openings
-  const winHalf = 0.42, wy0 = FY - 0.25, wy1 = FY + 0.75;
+  const e = (k = 0.32) => ({ emi: k });
+  const zF = 17.4, zB = -19.9, zM = (zF + zB) / 2, LEN = zF - zB;
+  cabin.box(0, FLOOR - 0.3, zM, WALL * 2 + 0.3, 0.3, LEN, carpet);
+  for (const ax of AIR.aisles) cabin.box(ax, FLOOR + 0.004, zM, 1.3, 0.02, LEN - 0.6, '#46526E');
+  for (let z = zB + 0.8; z < zF - 0.5; z += 1.5) for (const ax of AIR.aisles) for (const dx of [-0.66, 0.66]) cabin.box(ax + dx, FLOOR, z, 0.12, 0.06, 0.3, '#C8FFD8', { emi: 1.3 });   // floor path lights
+  // ceiling and coves: flat centre, sloped sides meeting the walls (all inside the skin)
+  const yWallTop = FY + 2.0, ceilHalf = 3.4;
+  cabin.box(0, CEIL, zM, ceilHalf * 2 + 0.2, 0.2, LEN, wallC, e(0.2));
+  for (const sx of [-1, 1]) {
+    const ax = sx * WALL, ay = yWallTop, bx = sx * ceilHalf, by = CEIL, L = Math.hypot(bx - ax, by - ay), ang = Math.atan2(by - ay, Math.abs(bx - ax));
+    cabin.box((ax + bx) / 2, (ay + by) / 2 - 0.1, zM, L, 0.2, LEN, wallC, { rz: sx * -ang, emi: 0.22 });
+    for (const lx of [1.1, 2.4]) cabin.box(sx * lx, CEIL - 0.06, zM, 0.25, 0.06, LEN - 2, '#FFE2B0', { emi: 1.3 });   // light strips
+  }
+  // side walls with window openings (two per row) and door openings
+  const winHalf = 0.43, wy0 = FY - 0.3, wy1 = FY + 0.8;
+  const wins = []; for (const z of AIR.rows) for (const dz of [0, 1.3]) wins.push(z + dz);
   for (const sx of [-1, 1]) {
     const x = sx * (WALL + 0.08), door = sx === AIR.frontDoor.side ? AIR.frontDoor : AIR.rearDoor;
-    const z0 = -19.6, z1 = 17.0;
-    const pieces = [[z0, door.z0], [door.z1, z1]];
+    const pieces = [[zB, door.z0], [door.z1, zF]];
     for (const [a, b] of pieces) {
       cabin.box(x, FLOOR, (a + b) / 2, 0.16, wy0 - FLOOR, b - a, wallC, e());
-      cabin.box(x, wy1, (a + b) / 2, 0.16, CEIL - wy1, b - a, wallC, e());
-      // pillars between window openings
-      const wins = AIR.rows.filter(z => z - winHalf > a && z + winHalf < b).sort((p, q) => p - q);
+      cabin.box(x, wy1, (a + b) / 2, 0.16, yWallTop - wy1, b - a, wallC, e());
+      const ws = wins.filter(z => z - winHalf > a && z + winHalf < b).sort((p, q) => p - q);
       let s = a;
-      for (const z of wins) {
+      for (const z of ws) {
         cabin.box(x, wy0, (s + z - winHalf) / 2, 0.16, wy1 - wy0, z - winHalf - s, wallC, e());
-        cabin.box(x - sx * 0.05, wy0 - 0.06, z, 0.12, 0.08, winHalf * 2 + 0.1, '#BDB8AC');   // bezel
-        cabin.box(x - sx * 0.05, wy1 - 0.02, z, 0.12, 0.08, winHalf * 2 + 0.1, '#BDB8AC');
-        if ((Math.round(z * 10) % 3) === 0) cabin.box(x - sx * 0.04, wy1 - 0.42, z, 0.06, 0.4, winHalf * 2, '#D8D4CA');   // half-pulled shade
+        cabin.box(x - sx * 0.07, wy0 - 0.06, z, 0.1, 0.08, winHalf * 2 + 0.1, '#BDB8AC');   // bezel
+        cabin.box(x - sx * 0.07, wy1 - 0.02, z, 0.1, 0.08, winHalf * 2 + 0.1, '#BDB8AC');
+        if ((Math.round(z * 10) % 3) === 0) cabin.box(x - sx * 0.05, wy1 - 0.42, z, 0.04, 0.4, winHalf * 2, '#D8D4CA');   // half-pulled shade
         s = z + winHalf;
       }
       cabin.box(x, wy0, (s + b) / 2, 0.16, wy1 - wy0, b - s, wallC, e());
     }
-    // door frame on the inside, plus the "door" panels (drawn separately so they can open)
-    cabin.box(x - sx * 0.1, FLOOR, door.z0 - 0.1, 0.2, 4.0, 0.2, '#9AA0A6'); cabin.box(x - sx * 0.1, FLOOR, door.z1 + 0.1, 0.2, 4.0, 0.2, '#9AA0A6');
-    cabin.box(x - sx * 0.1, FLOOR + 4.0, (door.z0 + door.z1) / 2, 0.2, 0.2, door.z1 - door.z0 + 0.4, '#9AA0A6');
-    cabin.box(x - sx * 0.1, FLOOR + 4.2, (door.z0 + door.z1) / 2, 0.2, CEIL - FLOOR - 4.2, door.z1 - door.z0, wallC, e());
-    // overhead bins
-    cabin.box(sx * 2.35, CEIL - 1.15, -1.2, 1.7, 1.15, 33.5, binC, e(0, 0.16));
-    cabin.box(sx * 1.48, CEIL - 1.2, -1.2, 0.08, 1.1, 33.5, '#D8D5CD');
-    for (let z = -17.4; z < 15.6; z += 2.2) cabin.box(sx * 1.45, CEIL - 1.2, z, 0.06, 1.1, 0.05, '#A9A69E');
-    for (const z of AIR.rows) for (const dx of [0.3, 0.75]) cabin.box(sx * (1.5 + dx), CEIL - 1.24, z, 0.14, 0.06, 0.14, '#FFF2C8', { emi: 1.1 });   // reading lights
+    cabin.box(x - sx * 0.1, FLOOR, door.z0 - 0.1, 0.2, 4.6, 0.2, '#9AA0A6'); cabin.box(x - sx * 0.1, FLOOR, door.z1 + 0.1, 0.2, 4.6, 0.2, '#9AA0A6');
+    cabin.box(x - sx * 0.1, FLOOR + 4.6, (door.z0 + door.z1) / 2, 0.2, 0.2, door.z1 - door.z0 + 0.4, '#9AA0A6');
+    cabin.box(x - sx * 0.1, FLOOR + 4.8, (door.z0 + door.z1) / 2, 0.2, yWallTop - FLOOR - 4.8, door.z1 - door.z0, wallC, e());
+    // overhead bins over the window pairs
+    cabin.box(sx * 3.55, CEIL - 1.35, zM - 0.6, 2.0, 1.15, LEN - 6, binC, e(0.16));
+    cabin.box(sx * 2.52, CEIL - 1.4, zM - 0.6, 0.08, 1.1, LEN - 6, '#D8D5CD');
+    for (let z = zB + 3.4; z < zF - 3.4; z += 2.6) cabin.box(sx * 2.49, CEIL - 1.4, z, 0.06, 1.1, 0.05, '#A9A69E');
+    for (const z of AIR.rows) for (const dx of [0.4, 0.9]) cabin.box(sx * (2.6 + dx), CEIL - 1.42, z, 0.14, 0.06, 0.14, '#FFF2C8', { emi: 1.1 });   // reading lights
   }
-  // bulkheads: front galley with the cockpit door, rear galley with carts and a lavatory
-  cabin.box(0, FLOOR, 17.1, WALL * 2 + 0.3, CEIL - FLOOR, 0.25, '#D8D4CA', e());
-  cabin.box(0, FLOOR, 16.95, 1.4, 4.1, 0.1, '#5A6068'); cabin.box(0.4, FLOOR + 2.0, 16.88, 0.2, 0.2, 0.06, '#C9A54A');
-  cabin.box(-2.2, FLOOR, 16.6, 1.8, 2.3, 0.8, '#B9BEC4'); cabin.box(-2.2, FLOOR + 2.3, 16.6, 1.9, 0.08, 0.9, '#8A8F96');
-  cabin.box(0, FLOOR, -19.75, WALL * 2 + 0.3, CEIL - FLOOR, 0.25, '#D8D4CA', e());
-  for (const x of [0.2, 1.1]) { cabin.box(x, FLOOR, -19.2, 0.8, 2.4, 0.9, '#9AA0A6'); cabin.box(x, FLOOR + 1.9, -18.74, 0.6, 0.12, 0.02, '#C9A54A'); }
-  cabin.box(2.4, FLOOR, -18.3, 1.5, CEIL - FLOOR, 2.6, '#D8D4CA', e()); cabin.box(1.64, FLOOR, -18.3, 0.04, 4.0, 1.2, '#B9BEC4');
-  cabin.box(1.63, FLOOR + 3.3, -18.3, 0.04, 0.3, 0.6, '#3A8C4A', { emi: 0.9 });   // "vacant"
-  cabin.box(-1.6, CEIL - 0.6, -19.55, 1.2, 0.4, 0.06, '#2DE36A', { emi: 1.3 });   // EXIT sign over the rear right door
-  cabin.box(1.6, CEIL - 0.6, 16.95, 1.2, 0.4, 0.06, '#2DE36A', { emi: 1.3 });
-  // seats
+  // centre bins
+  cabin.box(0, CEIL - 1.25, zM - 0.6, 2.4, 1.05, LEN - 8, binC, e(0.16));
+  for (const sx of [-1, 1]) cabin.box(sx * 1.22, CEIL - 1.3, zM - 0.6, 0.06, 1.0, LEN - 8, '#D8D5CD');
+  // bulkheads: front galley with the cockpit door, rear galley with carts, lavatories and the fire axe
+  cabin.box(0, FLOOR, zF, WALL * 2 + 0.3, CEIL - FLOOR, 0.25, '#D8D4CA', e());
+  cabin.box(0, FLOOR, zF - 0.15, 1.6, 4.6, 0.1, '#5A6068'); cabin.box(0.5, FLOOR + 2.2, zF - 0.22, 0.2, 0.2, 0.06, '#C9A54A');
+  cabin.box(-3.0, FLOOR, zF - 0.5, 2.2, 2.4, 0.8, '#B9BEC4'); cabin.box(-3.0, FLOOR + 2.4, zF - 0.5, 2.3, 0.08, 0.9, '#8A8F96');
+  cabin.box(0, FLOOR, zB, WALL * 2 + 0.3, CEIL - FLOOR, 0.25, '#D8D4CA', e());
+  for (const x of [0.6, 1.5, 2.4]) { cabin.box(x, FLOOR, zB + 0.55, 0.85, 2.5, 0.9, '#9AA0A6'); cabin.box(x, FLOOR + 2.0, zB + 1.01, 0.6, 0.12, 0.02, '#C9A54A'); }
+  cabin.box(0.6 + 0.9, FLOOR + 2.5, zB + 0.45, 2.8, 0.08, 0.8, '#8A8F96');   // galley counter
+  cabin.box(3.6, FLOOR, -18.0, 2.0, CEIL - FLOOR - 0.4, 3.2, '#D8D4CA', e()); cabin.box(2.58, FLOOR, -18.0, 0.04, 4.3, 1.3, '#B9BEC4');
+  cabin.box(2.57, FLOOR + 3.6, -18.0, 0.04, 0.3, 0.6, '#3A8C4A', { emi: 0.9 });   // "vacant"
+  cabin.box(-2.6, CEIL - 1.0, zB + 0.14, 1.3, 0.42, 0.06, '#2DE36A', { emi: 1.3 });   // EXIT sign over the rear right door
+  cabin.box(2.6, CEIL - 1.0, zF - 0.14, 1.3, 0.42, 0.06, '#2DE36A', { emi: 1.3 });
+  // the fire-axe mount: a red-framed panel with a "FIRE AXE" placard and clips (the axe itself is drawn by the cutscene)
+  { const [mx, my, mz] = AIR.axeMount, y0 = FLOOR + 2.2 + my, zf = zB + 0.13;
+    cabin.box(mx, y0, zf + 0.02, 1.0, 2.2, 0.05, '#E9E4DA'); cabin.box(mx, y0, zf + 0.03, 1.08, 0.08, 0.05, '#C23B2E'); cabin.box(mx, y0 + 2.12, zf + 0.03, 1.08, 0.08, 0.05, '#C23B2E');
+    cabin.box(mx - 0.52, y0, zf + 0.03, 0.08, 2.2, 0.05, '#C23B2E'); cabin.box(mx + 0.52, y0, zf + 0.03, 0.08, 2.2, 0.05, '#C23B2E');
+    cabin.box(mx, y0 + 2.25, zf + 0.03, 0.9, 0.26, 0.04, '#C23B2E', { emi: 0.5 });
+    for (const dy of [0.45, 1.55]) cabin.box(mx, y0 + dy, zf + 0.1, 0.28, 0.1, 0.14, '#5A5E66'); }
+  // seats (2-2-2), roomier pitch
   for (const z of AIR.rows) for (const x of AIR.seatX) {
     cabin.box(x, FLOOR, z, 0.9, 0.85, 0.85, dark);
-    cabin.box(x, FLOOR + 0.85, z, 1.05, 0.38, 1.05, seatC, { emi: 0.12 });
-    cabin.box(x, FLOOR + 1.05, z - 0.58, 1.05, 1.42, 0.3, seatC, { rx: -0.12, emi: 0.12 });
-    cabin.box(x, FLOOR + 2.15, z - 0.52, 1.0, 0.32, 0.36, seatHi, { rx: -0.12 });
-    cabin.box(x, FLOOR + 1.6, z - 0.78, 0.5, 0.32, 0.05, '#1E2A40', { emi: 0.6, rx: -0.12 });   // seatback screen
-    cabin.box(x, FLOOR + 1.12, z - 0.74, 0.8, 0.5, 0.03, '#26324A', { rx: -0.12 });            // tray table
-    for (const ax of [-0.55, 0.55]) cabin.box(x + ax, FLOOR + 1.2, z + 0.05, 0.1, 0.12, 0.9, '#5A6068');
+    cabin.box(x, FLOOR + 0.85, z, 0.98, 0.38, 1.05, seatC, { emi: 0.12 });
+    cabin.box(x, FLOOR + 1.05, z - 0.58, 0.98, 1.6, 0.3, seatC, { rx: -0.12, emi: 0.12 });
+    cabin.box(x, FLOOR + 2.32, z - 0.5, 0.94, 0.34, 0.36, seatHi, { rx: -0.12 });
+    cabin.box(x, FLOOR + 1.7, z - 0.78, 0.5, 0.34, 0.05, '#1E2A40', { emi: 0.6, rx: -0.12 });   // seatback screen
+    cabin.box(x, FLOOR + 1.2, z - 0.74, 0.76, 0.5, 0.03, '#26324A', { rx: -0.12 });            // tray table
+    for (const ax of [-0.52, 0.52]) cabin.box(x + ax, FLOOR + 1.2, z + 0.05, 0.08, 0.12, 0.9, '#5A6068');
   }
-  // ---------------- doors (local frame at the door opening, panel flush with the skin)
+  // ---------------- doors (panel flush with the skin)
   for (const [mb, d] of [[doorF, AIR.frontDoor], [doorR, AIR.rearDoor]]) {
     const x = d.side * (R - 0.05), zc = (d.z0 + d.z1) / 2;
-    mb.box(x, FLOOR - 0.05, zc, 0.3, 4.1, d.z1 - d.z0 + 0.05, W);
-    mb.box(x + d.side * 0.16, FLOOR + 1.4, zc, 0.04, 0.6, 0.5, LIVERY.glass, { emi: 0.3 });
-    mb.box(x + d.side * 0.16, FLOOR + 2.3, zc - 0.6, 0.04, 0.25, 0.25, '#9AA0A6');
-    mb.box(x - d.side * 0.16, FLOOR + 2.0, zc, 0.04, 0.2, 0.8, '#B53A33');   // red arming lever stripe inside
+    mb.box(x, FLOOR - 0.05, zc, 0.3, 4.7, d.z1 - d.z0 + 0.05, W);
+    mb.box(x + d.side * 0.16, FLOOR + 1.6, zc, 0.04, 0.6, 0.5, LIVERY.glass, { emi: 0.3 });
+    mb.box(x + d.side * 0.16, FLOOR + 2.6, zc - 0.7, 0.04, 0.25, 0.25, '#9AA0A6');
+    mb.box(x - d.side * 0.16, FLOOR + 2.2, zc, 0.04, 0.2, 0.9, '#B53A33');
   }
   // ---------------- evacuation slide (local: starts at the rear door sill, runs out along -x to the ramp)
   const [ex, , ez] = AIR.slideEnd, sx0 = -(R - 0.1), L = Math.hypot(ex - sx0, FLOOR), ang = Math.atan2(FLOOR, sx0 - ex);
-  slide.box(0, -0.35, 0, L, 0.35, 2.5, '#F2C230');
-  for (const s of [-1, 1]) slide.cyl(0, 0.2, s * 1.35, 0.85, L, '#F5B81E', { axis: 'x', seg: 10 });
-  for (let k = 1; k < 5; k++) slide.box(-L / 2 + k * L / 5, 0.0, 0, 0.12, 0.05, 2.5, '#D9A21C');
-  slide.cyl(-L / 2 - 0.2, 0.0, 0, 1.1, 2.8, '#F5B81E', { axis: 'z', seg: 10 });
+  slide.box(0, -0.35, 0, L, 0.35, 2.7, '#F2C230');
+  for (const s of [-1, 1]) slide.cyl(0, 0.2, s * 1.45, 0.9, L, '#F5B81E', { axis: 'x', seg: 10 });
+  for (let k = 1; k < 7; k++) slide.box(-L / 2 + k * L / 7, 0.0, 0, 0.12, 0.05, 2.7, '#D9A21C');
+  slide.cyl(-L / 2 - 0.2, 0.0, 0, 1.15, 3.0, '#F5B81E', { axis: 'z', seg: 10 });
   AIR.slide = { L, ang, x0: sx0, z: ez, cx: (sx0 + ex) / 2, cy: FLOOR / 2 };
-  return { shell, rest, cabin, doorF, doorR, slide };
+  return { shell, rest, cabin, doorF, doorR, slide, ...parts };
 }
 
 // world AABBs for the parked airliner (yaw a multiple of 90°): [x0,z0,x1,z1,h,shoot]
-export const AIR_COLLIDERS = [[-3.6, -32, 3.6, 25, 9, true], [-23, -11, 23, 1.5, 4.2, false], [-12, -1, -8.2, 8.5, 4.2, true], [8.2, -1, 12, 8.5, 4.2, true]];
-void shade;
+export const AIR_COLLIDERS = [[-5.2, -33, 5.2, 26, 12, true], [-25, -12.5, 25, 3, 5.2, false], [-12.1, -0.8, -8.1, 8.6, 4.2, true], [8.1, -0.8, 12.1, 8.6, 4.2, true]];

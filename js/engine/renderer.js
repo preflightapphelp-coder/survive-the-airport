@@ -142,7 +142,7 @@ function compile(gl, vs, fs) {
 export class Renderer {
   constructor(canvas) {
     this.canvas = canvas;
-    const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
+    const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, depth: true, stencil: false, desynchronized: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
     if (!gl) throw new Error('WebGL2 is not available on this browser.');
     this.gl = gl;
     this.main = compile(gl, MAIN_VS, MAIN_FS);

@@ -20,14 +20,17 @@ export class SurvHud extends Hud {
       prompt: $('sPrompt'), ptxt: $('sPromptTxt'), pbar: $('sPromptBar'), pfill: $('sPromptFill'), toasts: $('sToasts'), zone: $('sZone'), vig: $('sVig'),
     });
     this.s = { root: $('shud'), stam: $('sStam'), ammo: $('sAmmo'), hot: $('sHot'), tip: $('sTip'), loot: $('sLoot'), xp: $('sXp'), panel: $('sPanel'), banner: $('sBanner'),
-      track: $('sTrack'), marks: $('sMarks'), warn: $('sWarn'), sleep: $('sSleep'), pass: $('sPass') };
+      track: $('sTrack'), marks: $('sMarks'), warn: $('sWarn'), sleep: $('sSleep'), pass: $('sPass'), down: $('sDown'), net: $('sNet') };
     this.hoverUid = null; this.hotT = 0; this.L2 = {};
   }
   show(on) {
     this.s.root.classList.toggle('hidden', !on); this.el.cursor.classList.toggle('hidden', !on); this.el.cursor.classList.toggle('dotmode', on);
     if (!on) { this.s.panel.classList.add('hidden'); this.s.pass.classList.add('hidden'); this.el.labels.innerHTML = ''; this.s.marks.innerHTML = ''; }
   }
-  netStatus() { }
+  netStatus(st, mode, room) {
+    const n = this.s.net; if (!mode || mode === 'solo') { n.classList.add('hidden'); return; }
+    this.netMode = mode; this.netRoom = room; this.netSt = st; n.classList.remove('hidden'); n.classList.toggle('warn', st !== 'joined');
+  }
   stip(html) { const t = this.s.tip; t.innerHTML = html; t.classList.remove('show'); void t.offsetWidth; t.classList.add('show'); clearTimeout(this.tipTO); this.tipTO = setTimeout(() => t.classList.remove('show'), 7000); }
   holdName(n) { this.hotT = 2.5; this.L2.hot = null; this.holdLbl = n; }
   banner(title, sub) { const b = this.s.banner; b.innerHTML = `<div class="bt">${esc(title)}</div><div class="bs">${esc(sub)}</div>`; b.classList.remove('show'); void b.offsetWidth; b.classList.add('show'); }
@@ -155,8 +158,8 @@ export class SurvHud extends Hud {
     const d = ses.uiData || {}, W = ses.world;
     return `<div class="dead"><div class="dt">YOU DIED</div><div class="ds">Day ${W.day} · level ${ses.me.level}</div>
       <div class="fine">Everything you carried is in a red bag where you fell.</div>
-      ${d.bed ? `<button class="big red" data-act="respawn:bed">Wake up at your bed</button>` : `<div class="fine">You had no bed, so there is nowhere to wake up.</div>`}
-      <button class="big" data-act="respawn:new">${d.bed ? 'Give up — start a new game' : 'Start a new game'}</button></div>`;
+      ${d.bed ? `<button class="big red" data-act="respawn:bed">Wake up at the bed</button>` : d.mates ? `<button class="big red" data-act="respawn:bed">Come to next to your friends</button>` : `<div class="fine">You had no bed, so there is nowhere to wake up.</div>`}
+      ${ses.mode === 'guest' ? `<button class="big" data-act="respawn:new">Leave the game</button>` : ses.mode === 'host' && (d.bed || d.mates) ? '' : `<button class="big" data-act="respawn:new">${d.bed ? 'Give up — start a new game' : 'Start a new game'}</button>`}</div>`;
   }
   ui_map(ses) { return `<div class="phead"><span>Airport map</span><span class="pk">M to close</span></div><canvas id="bigMap" width="1100" height="720"></canvas><div class="mlegend"><span class="lg you">You</span><span class="lg bed">Bed</span><span class="lg npc">Survivor</span><span class="lg job">Job</span><span class="lg d3">Dangerous</span><span class="lg d2">Risky</span><span class="lg d1">Calm</span></div>`; }
   drawMap(ses) {
@@ -218,7 +221,7 @@ export class SurvHud extends Hud {
     if (W.weight(P) > W.maxWeight(P)) w.push('<span>🧳 Overloaded</span>');
     if (P.lightOn && P.battery < 15) w.push('<span>🔦 Battery low</span>');
     set('warn', w.join(''), v => s.warn.innerHTML = v);
-    const hpPct = P.hp / skillStats(P).maxHp;
+    const hpPct = P.hp / (P.maxHp || skillStats(P).maxHp);
     E.vig.classList.toggle('low', !P.dead && hpPct < 0.35);
     // mission tracker (top right): the pinned job, else the first open one
     const W2 = W, act = W2.npcs.filter(q => W2.activeMission(q));
@@ -242,6 +245,17 @@ export class SurvHud extends Hud {
     if (W2.bed && Math.hypot(W2.bed.x - P.x, W2.bed.z - P.z) > 40) mark(W2.bed.x, W2.bed.z, 'bed', '⌂');
     for (const b of W2.bags) if (b.deathBag) mark(b.x, b.z, 'bag', '✚');
     if (mk !== L.mk) { s.marks.innerHTML = mk; L.mk = mk; }
+    // co-op: room chip, teammates' name tags, the "down" veil
+    if (this.netMode) set('net', `${this.netMode === 'host' ? 'Hosting' : 'Room'} ${this.netRoom} · ${W.players.size} player${W.players.size > 1 ? 's' : ''}${this.netSt === 'joined' ? '' : this.netSt === 'connecting' ? ' · connecting…' : ' · offline, retrying…'}`, v => s.net.textContent = v);
+    let tags = '';
+    for (const q of W.players.values()) {
+      if (q === P || q.dead) continue;
+      const p = ses.cam.screen(q.x, 5.4, q.z); if (!p.vis) continue;
+      const x = Math.max(20, Math.min(innerWidth - 20, p.x)), y = Math.max(20, Math.min(innerHeight - 20, p.y)), hp = Math.max(0, Math.min(1, q.hp / (q.maxHp || 100)));
+      tags += `<div class="tag ${q.down ? 'down' : ''}" style="transform:translate(${x.toFixed(0)}px,${y.toFixed(0)}px)">${q.down ? `✚ REVIVE ${esc(q.name)} ${Math.max(0, Math.ceil(q.bleed || 0))}s` : esc(q.name)}${q.down ? (q.revT > 0 ? `<div class="tb"><i style="width:${Math.round(q.revT * 100)}%"></i></div>` : '') : `<div class="tb hpb"><i style="width:${Math.round(hp * 100)}%"></i></div>`}</div>`;
+    }
+    if (tags !== L.tags) { E.labels.innerHTML = tags; L.tags = tags; }
+    set('dn', P.down ? `DOWN — ${W.players.size > 1 ? 'a teammate can revive you with E' : 'hold on'} (${Math.max(0, Math.ceil(P.bleed || 0))}s)` + (P.revT > 0 ? ` · being revived ${Math.round(P.revT * 100)}%` : '') : '', v => { s.down.textContent = v; s.down.classList.toggle('hidden', !v); });
     // cursor: a single dot
     E.cursor.classList.toggle('hidden', this.app.screen !== null);
     E.cursor.style.transform = `translate(${inp.mx}px, ${inp.my}px)`;

@@ -1,3 +1,90 @@
+# Survive the Airport — Build 3b
+
+## Build 3b changes
+
+### Survival co-op (2–4 players, online)
+- **Co-op → Host Survival** hosts the survival game for up to 4 players. If you have a save, it continues it;
+  otherwise it starts a new airport, with the cutscene if that setting is on.
+- Friends use the same **Join** box as before. Joining detects which mode the host is playing and switches to the
+  survival airport by itself.
+- Online play uses the existing Meadowfield co-op channel. **Same computer** (two windows, no internet) works too.
+- **Shared world:** the host's game runs the one world, and everyone sees it. That covers the clock and day, zombies
+  and hordes, everyone's buildings and chests, the containers already searched, dropped bags, pushed carts and the
+  survivors with their job progress.
+- **Your own things:**
+  - Each player has their own health, hunger, thirst, stamina, suitcase, hotbar, flashlight battery, armor, XP,
+    level, skills and learned recipes.
+  - Every action (searching, crafting, building, using, giving, talking, sleeping) is done by the host for whoever
+    did it, and XP and rewards go to that player.
+- **Give with F:** hover an item in your suitcase and press F next to a teammate to hand them the whole stack. F next
+  to a survivor still feeds or patches them up.
+- **Revive with E:**
+  - In co-op, at 0 health you go **down** instead of dying. You bleed out over 30 s unless a teammate holds E on you
+    for 3 s; they get 20 XP.
+  - If you bleed out, you drop a red bag and wake at the bed, or next to a teammate if there is no bed.
+  - If nobody is left standing, the downed players die.
+- **Name tags** over teammates show their health bar, or "REVIVE" with a timer when they are down. A room chip shows
+  the code and the player count.
+- **More players, more zombies:** more of them roam, and the night hordes are bigger.
+- **Sleeping** in co-op needs everyone within about 25 m of the person at the bed.
+- **Saving:** the host's save keeps every guest's character by name. Someone who leaves, or rejoins later (even in
+  another session), gets their suitcase, stats and skills back.
+- **Quitting:** when the host quits, the world is saved and guests return to the co-op screen with a message.
+- **Rounds** co-op is unchanged (**Host Rounds**).
+
+### Cutscene fixes (from Adrian's playtest)
+1. **Tearing / flicker:**
+   - The camera's depth range is now fitted to the shot: the near plane sits as far out as the cabin allows, and the
+     far plane only reaches as far as the fog lets you see. The old range was 0.12 to 5200 units, which made distant
+     runway markings and city roads z-fight.
+   - The ground's layers (grass, paving, markings) and the city's roads and fields are pulled further apart.
+   - The shadow map is snapped to whole texels so shadows no longer swim as the camera moves.
+   - The camera is computed once per frame before the HUD reads it.
+   - The WebGL context explicitly asks for a depth buffer and normal (non-desynchronized) presentation.
+   - A change of devicePixelRatio (moving the window to another monitor, or zooming) resizes the canvas.
+   - Rendering is one requestAnimationFrame loop. The only timer is the co-op host's background fallback, which
+     simulates without drawing and runs only when the browser has stopped sending frames.
+   - Seats, windows and stowed wing parts are kept clear of each other so no surfaces overlap.
+2. **The wing:**
+   - It is now a swept, tapered, lofted airfoil with real thickness, a bare-metal leading edge, panel lines, a darker
+     aileron and flap-track fairings.
+   - A canted winglet in the livery, a detailed engine (inlet lip, fan face, spinner, cowl seam, exhaust and core plug)
+     on a pylon, a red/green nav light and a flashing white strobe at each tip.
+   - The moving parts are real separate surfaces. **Leading-edge slats** and **Fowler flaps** extend on approach
+     (flaps in two stages). **Spoilers** pop up at touchdown and fold down on the rollout. Everything stows for the
+     taxi.
+3. **The car on the taxiway** (the follow-me car) is parked off the route. The runway debris that sat under the
+   wingtips is moved clear too.
+4. **The wing clipping the fence and the fuel truck:**
+   - The taxi route turns off earlier, clear of the field's red ARFF box.
+   - After the fade it rolls into the gate from inside the apron fence line.
+   - The fuel truck is parked further east.
+   - A check sweeps the whole airframe along the taxi path against every object on both maps, and nothing is in the
+     way.
+5. **A bigger cabin:**
+   - A widebody-style fuselage (radius 3.6 → 5.2) with a **2-2-2 twin-aisle** layout and a taller ceiling with sloped
+     coves and centre bins.
+   - Roomier seat pitch (2.2 → 2.6 units), with two windows per row lined up with your seat.
+   - The parked airliner, its colliders, doors and slide all grew with it. The slide is longer, and you land a few
+     metres further out.
+6. **The swarm:** 9 zombies burst in through the front door and split down both aisles. A drink cart jammed across
+   the right aisle and passengers shoving back in the left one stop them about halfway, where they pile up clawing.
+   They never reach you.
+7. **The fire axe:**
+   - In the rear galley there is now a red "FIRE AXE" wall mount. "Take the axe — GO!" — your first-person arm (in
+     your own shirt colour) reaches out, grabs it and carries it to the door, and your other hand comes up to
+     steady it as you run. You ride the slide with it.
+   - Survival then starts with the **fire axe** in your hand (hotbar 1).
+   - Rounds has no cutscene and keeps its usual pistol start, so its balance is unchanged.
+- The cutscene is 0.6 s longer for the grab. The service worker cache is now `mfz-v4`.
+
+### Known limits (3b)
+- Co-op needs the host's window to keep running. A minimized host window keeps simulating (on a slower timer) but
+  doesn't draw.
+- Online co-op still doesn't connect from the claude.ai artifact link, because that page blocks websockets. Use
+  **Same computer**, or host the zip yourself (for example on Netlify).
+- Building and pushing carts are done by the host, so guests see their own new walls a moment (one snapshot) later.
+
 # Survive the Airport — Build 3
 
 Open-world zombie survival at Meadowfield airport, for PC (keyboard and mouse, desktop browser). It grew out of
@@ -144,9 +231,7 @@ Meadowfield Zombies: the classic round-based co-op shooter is still here as **Ro
   them; you can heal them with F, and they can die.
 
 ### Known limits
-- **Survival is solo for now.** Co-op stays in Rounds. The survival world runs on one machine, and the host-authoritative
-  sync built for Rounds (zombies, players and doors) does not yet carry structures, inventories, containers and
-  survivors.
+- (Survival co-op was added in 3b, above.)
 - Buildings are one level: you can't stack walls on platforms or floors.
 - Zombies attack structures in their way, but they do not plan a route around a fully walled base. They come straight
   in and break through.
@@ -344,6 +429,27 @@ icons/                new icons
 ```
 
 ## Tested
+
+Build 3b, automated runs:
+
+- **Survival co-op** in two browser windows: 15 checks, 0 failures. They cover:
+  - The guest switches to survival and both windows see both players.
+  - Movement sync, and each player's own hunger.
+  - A guest search emptying the container on the host.
+  - F giving an axe to a teammate, and the guest's axe kill counted by the host.
+  - A guest-built campfire that both windows see.
+  - The host going down and the guest reviving them with E.
+  - The guest bleeding out and waking next to the host.
+  - Leave and rejoin keeping the guest's items and XP.
+  - The host quitting, with the guest told and the save keeping the guest's character.
+  - No console errors.
+- **Cutscene:** New Game ends at the foot of the longer slide with the fire axe in hand. Frame grabs were checked
+  for the wing with slats and flaps out on approach and spoilers up at touchdown, the swarm held up mid-cabin, the
+  reach for the axe on the galley wall, and carrying it down the slide.
+- **Taxi clearance:** the airframe is swept along the whole taxi path against every collider on both maps, and
+  nothing is hit apart from the plane's own parked colliders. The parked airliner overlaps nothing on either map.
+- **Regression:** survival solo, the survival simulations, Rounds solo, Rounds co-op and the long Rounds simulation
+  all pass.
 
 Build 3, automated runs in headless Chrome and Node:
 

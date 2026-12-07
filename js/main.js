@@ -80,6 +80,7 @@ class App {
   show(id) {
     for (const s of ['menu', 'coop', 'settings', 'controls', 'pause', 'over', 'confirmNew']) $(s).classList.toggle('hidden', s !== id);
     if (id === 'menu') this.updateMenu();
+    if (id === 'coop') { const sv = hasSave(); $('hostSurvSub').textContent = sv ? `continue day ${sv.day}` : 'new airport'; }
     if (id && id !== this.screen && ['settings', 'controls'].includes(id)) this.prevScreen = this.screen;
     this.screen = id;
     document.body.classList.toggle('playing', !id && !!this.ses);
@@ -100,6 +101,7 @@ class App {
     $('ctlBtn').onclick = () => this.show('controls');
     document.querySelectorAll('[data-back]').forEach(b => b.onclick = () => this.show(this.screen === 'coop' || this.screen === 'confirmNew' ? 'menu' : (this.prevScreen || 'menu')));
     $('hostBtn').onclick = () => this.start('host', { room: makeRoom(), local: $('localChk').checked });
+    $('hostSurvBtn').onclick = () => this.loading(() => this.hostSurvival(), $('hostSurvBtn'));
     $('joinBtn').onclick = () => {
       const code = cleanRoom($('codeIn').value);
       if (code.length < 5) { $('coopNote').textContent = 'Enter the 5-letter room code from the host’s screen.'; return; }
@@ -134,14 +136,37 @@ class App {
   }
   updateMenu() { $('contBtn').classList.toggle('hidden', !hasSave()); $('newBtn').classList.toggle('red', !hasSave()); this.updateBest(); }
   // building the big map takes a moment the first time: say so, then do it
-  loading(fn) {
+  loading(fn, btn) {
     if (this.sets.survival) return fn();
-    const b = $('newBtn'), c = $('contBtn'), t1 = b.textContent, t2 = c.textContent;
-    b.textContent = c.textContent = 'Loading the airport…'; b.disabled = c.disabled = true; this.show('menu'); b.textContent = c.textContent = 'Loading the airport…';
-    setTimeout(() => { try { this.getSet('survival'); } finally { b.textContent = t1; c.textContent = t2; b.disabled = c.disabled = false; } fn(); }, 40);
+    const bs = btn ? [btn] : [$('newBtn'), $('contBtn')], old = bs.map(b => b.innerHTML);
+    if (!btn) this.show('menu');
+    bs.forEach(b => { b.textContent = 'Loading the airport…'; b.disabled = true; });
+    setTimeout(() => { try { this.getSet('survival'); } finally { bs.forEach((b, i) => { b.innerHTML = old[i]; b.disabled = false; }); } fn(); }, 40);
   }
 
   // ------------------------------------------------------------------ survival
+  // co-op survival: the host's save is the shared world (continued if there is one); guests keep their own things
+  hostSurvival() {
+    if (this.ses) this.ses.close(true);
+    this.ses = null; this.use('survival'); this.sound.unlock();
+    this.mode = 'survival'; this.opts = { coop: 'host', room: makeRoom(), local: $('localChk').checked };
+    const d = hasSave();
+    if (d) return this.startSurvival(null, d);
+    if (this.settings.intro !== false) return this.startCinematic();
+    this.startSurvival(null, null);
+  }
+  // a guest joined a room whose host plays Survival: switch to the survival airport and join it there
+  joinSurvivalGuest(id) {
+    setTimeout(() => {
+      if (!this.ses || this.ses.survival) return;
+      const o = this.opts; this.ses.close(true); this.ses = null;
+      this.getSet('survival'); this.use('survival');
+      this.mode = 'survival'; this.opts = { coop: 'guest', room: o.room, local: !!o.local };
+      const name = (this.profile.name || '').trim() || 'Survivor';
+      this.ses = new SurvSession(this, { mode: 'guest', room: o.room, local: !!o.local, name, av: cleanAv(this.profile.av), id });
+      this.roundsHud.show(false); this.hud.show(true); this.show(null); this.input.endFrame(); this.input.lock(); this.sound.startMusic();
+    }, 0);
+  }
   newSurvival() {
     if (this.ses) this.ses.close(true);
     this.ses = null; clearSave();
@@ -158,7 +183,8 @@ class App {
   startSurvival(intro, load) {
     if (this.cine && !intro) { this.cine.finish(); this.cine = null; }
     const name = (this.profile.name || '').trim() || 'Survivor';
-    this.ses = new SurvSession(this, { name, av: cleanAv(this.profile.av), id: uid(), intro, load });
+    const o = this.opts || {};
+    this.ses = new SurvSession(this, { mode: o.coop || 'solo', room: o.room, local: !!o.local, name, av: cleanAv(this.profile.av), id: uid(), intro, load });
     this.roundsHud.show(false); this.hud.show(true);
     this.show(null); this.input.endFrame(); this.input.btn = [false, false, false];
     this.input.lock(); this.sound.startMusic();
@@ -223,7 +249,7 @@ class App {
     if (!this.ses || this.ses.world.over) return;
     this.ses.paused = true; this.pausedAt = performance.now(); this.show('pause');
     if (this.ses.survival) this.ses.save();
-    $('pauseNote').textContent = this.ses.mode === 'solo' ? '' : 'Co-op keeps running while you are in this menu.';
+    $('pauseNote').textContent = this.ses.mode === 'solo' ? '' : 'Co-op keeps running while you are in this menu.' + (this.ses.mode === 'host' && this.ses.survival ? ' Quitting ends the game for everyone (the world is saved).' : '');
   }
   resume() {
     if (!this.ses) return;
@@ -272,7 +298,8 @@ class App {
   // ------------------------------------------------------------------ frame
   frame(t) {
     requestAnimationFrame((tt) => this.frame(tt));
-    const dt = Math.min(0.05, Math.max(0.001, (t - this.last) / 1000)); this.last = t; this.lastFrame = performance.now(); this.lastSim = this.lastFrame;
+    const dt = Math.min(0.05, Math.max(0.001, (t - this.last) / 1000)); this.last = t;
+    if ((window.devicePixelRatio || 1) !== this.dpr0) { this.dpr0 = window.devicePixelRatio || 1; this.resize(); }   // moved to another monitor / zoomed this.lastFrame = performance.now(); this.lastSim = this.lastFrame;
     const inp = this.input;
     try {
       if (this.cine && !this.ses) {   // the opening cutscene
@@ -316,9 +343,10 @@ class App {
         }
         ses.update(dt);
         if (this.ses === ses) {
-          this.hud.update(ses, dt);
+          // the camera is settled once, before anything (HUD markers, the frame) reads it
           this.cam.compute(t / 1000);
           if (this.blend) this.blendCam(dt);
+          this.hud.update(ses, dt);
           const o = ses.survival ? ses.drawOpts() : { shadows: this.settings.shadows };
           if (ses.survival) o.shadows = o.shadows && this.settings.shadows;
           o.hideMe = !!(this.blend && this.blend.t < 0.55);

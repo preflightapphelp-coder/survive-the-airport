@@ -7,7 +7,7 @@ import { personParts, PAL } from '../render/models.js';
 import { avKey } from '../render/avatar.js';
 import { WEAPONS } from './defs.js';
 import { buildingAt } from './map.js';
-import { buildAirliner, AIR } from './airliner.js';
+import { buildAirliner, AIR, deployM } from './airliner.js';
 import { pieceMesh, doorLeafMesh, flameMesh, waterMesh, toolMesh, bagMesh, cartMesh, seatsMesh } from './survmodels.js';
 import { PIECES, PIECE_ORDER, ITEMS } from './items.js';
 
@@ -218,7 +218,12 @@ export class View {
     for (const c of M.meshes) {
       if (c.key === 'static' || c.key === 'trees') {
         for (const ch of chunkMB(c.mb, 120)) this.static.push({ ...c, mb: null, mesh: R.mesh(ch), x0: ch.x0, x1: ch.x1, z0: ch.z0, z1: ch.z1 });
-      } else this.static.push({ ...c, mb: null, mesh: R.mesh(c.mb), ...(c.key === 'ground' ? { x0: -1e9, x1: 1e9, z0: -1e9, z1: 1e9 } : bboxMB(c.mb)) });
+      } else {
+        // the ground's layers (grass 0, paving ~0.03, markings ~0.07) are pulled further apart so they never shimmer
+        // against each other in the distance (z-fighting), e.g. from the airliner on approach
+        if (c.key === 'ground') for (let i = 1; i < c.mb.p.length; i += 3) if (c.mb.p[i] > 0.001 && c.mb.p[i] < 0.2) c.mb.p[i] *= 2;
+        this.static.push({ ...c, mb: null, mesh: R.mesh(c.mb), ...(c.key === 'ground' ? { x0: -1e9, x1: 1e9, z0: -1e9, z1: 1e9 } : bboxMB(c.mb)) });
+      }
     }
     for (const c of this.static) c.m = trs();
     for (const d of M.doors) { d.mesh = R.mesh(d.mb); d.m = trs(); }
@@ -305,6 +310,11 @@ export class View {
     const st = o.state || P.state, base = o.m || trs(P.x, 0, P.z, P.yaw), A = this.air;
     if (!o.inside) items.push({ mesh: A.shell, m: base });
     items.push({ mesh: A.rest, m: base });
+    // high-lift surfaces (slats and flaps out on approach, spoilers up on touchdown) and the wing-tip strobes
+    for (const [k, v] of [['slat', o.slats || 0], ['flap', o.flaps || 0], ['spoil', o.spoil || 0]]) for (const sd of ['L', 'R']) {
+      const D = deployM(k + sd, v); items.push({ mesh: A[k + sd], m: D ? mul(base, D) : base });
+    }
+    if (o.strobe) items.push({ mesh: A.strobe, m: base, shadow: false });
     if (o.cabin) items.push({ mesh: A.cabin, m: base });
     const door = (mesh, side, k) => { const a = Math.min(1, k * 2), b = Math.max(0, k * 2 - 1); items.push({ mesh, m: mul(base, trs(side * 0.75 * a, 0, 2.5 * b)) }); };
     door(A.doorF, AIR.frontDoor.side, st.front); door(A.doorR, AIR.rearDoor.side, st.rear);
@@ -388,7 +398,7 @@ export class View {
     const sunDir = norm3([-0.62, 0.5, 0.42]);
     const tgt = [cam.tx, cam.ty || 0, cam.tz], ext = 85;
     const L = lookAt([tgt[0] + sunDir[0] * 500, sunDir[1] * 500, tgt[2] + sunDir[2] * 500], tgt, [0, 1, 0]);
-    const lightVP = mul(ortho(-ext, ext, -ext, ext, 100, 1100), L);
+    const lightVP = snapShadow(mul(ortho(-ext, ext, -ext, ext, 100, 1100), L), R.shadowSize || 2048);
     const lamps = new Float32Array(8), lampK = [0, 0];
     let li = 0;
     for (const p of world.players.values()) {
@@ -402,7 +412,7 @@ export class View {
     };
     if (opts.light) Object.assign(F, opts.light);
     if (opts.lamps) { F.lamps = opts.lamps.data; F.lampK = opts.lamps.k; }
-    if (opts.shadowExt) F.lightVP = mul(ortho(-opts.shadowExt, opts.shadowExt, -opts.shadowExt, opts.shadowExt, 100, 1100), L);
+    if (opts.shadowExt) F.lightVP = snapShadow(mul(ortho(-opts.shadowExt, opts.shadowExt, -opts.shadowExt, opts.shadowExt, 100, 1100), L), R.shadowSize || 2048);
     R.render(F);
   }
   interp(o, authority) {
@@ -486,6 +496,12 @@ export class View {
   }
 }
 const MUZ_GUN_Y = 2.15;
+// keep the shadow map from swimming as the camera moves: snap the light's view to whole shadow-map texels
+function snapShadow(m, size) {
+  const ox = m[12] * size / 2, oy = m[13] * size / 2;
+  m[12] += (Math.round(ox) - ox) * 2 / size; m[13] += (Math.round(oy) - oy) * 2 / size;
+  return m;
+}
 function norm3(v) { const l = Math.hypot(v[0], v[1], v[2]); return [v[0] / l, v[1] / l, v[2] / l]; }
 function mergeXf(dst, src, M) {
   const prev = dst.base; dst.base = null;

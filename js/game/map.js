@@ -297,7 +297,7 @@ export function buildMap(opts = {}) {
   for (const [a, b, c, d, h, sh] of AIR_COLLIDERS) { const R = rotRect(45, -22, Math.PI, a, b, c, d); col(R[0], R[1], R[2], R[3], h, { shoot: sh }); }
   prop(vehicleMesh('bag'), -8, -36, 0.0, 2, [[-0.95, -4.3, 0.95, 3.2, 1.9]]);
   prop(vehicleMesh('tug'), 8, -30, Math.PI / 2, 2, [[-1.3, -2.1, 1.3, 2.4, 1.6]]);
-  prop(vehicleMesh('fuel'), 72, 9, Math.PI, 2, [[-1.2, -3.4, 1.2, 3.1, 2.5]]);
+  prop(vehicleMesh('fuel'), 84, 10, Math.PI, 2, [[-1.2, -3.4, 1.2, 3.1, 2.5]]);
   for (const [x, z] of [[-4, -8], [-4, -13], [12, -12], [-66, -40], [70, -44]]) { const u = new MB(); u.box(0, 0.3, 0, 2.2, 0.35, 2.6, '#55595F'); u.box(0.25, 0.65, 0, 1.6, 1.7, 2.3, '#C8CDD2'); u.wedge(-0.75, 0.65, 0, 0.5, 1.2, 2.3, '#C8CDD2'); u.box(0.25, 1.2, 1.16, 1.4, 0.8, 0.04, '#E8731C'); prop(u, x, z, 0, 2.2, [[-1.1, -1.3, 1.1, 1.3, 2.35]]); }
   for (const [x, z] of [[-62, 8], [-22, 10], [26, 10], [62, -56]]) { stat.cone(x, 0, z, 1.6, 2.4, PAL.orange, { seg: 8 }); stat.cyl(x, 1.0, z, 1.25, 0.35, PAL.white, { seg: 8 }); }
   // ---------------- wall-buys (chalk outline + the gun on a board)
@@ -393,12 +393,12 @@ export function buildMap(opts = {}) {
   { const R = rotRect(-150, 216, Math.PI / 2, -1.9 * 1.55, -14 * 1.55, 1.9 * 1.55, 12 * 1.55); col(R[0] - 2, R[1] - 4, R[2] + 2, R[3] + 4, 6); }   // fuselage (rough), in the grass south of the runway
   col(-164, 204, -136, 228, 1.8, { shoot: false });   // wing debris you can't walk through
   M.fires.push([-168, 2, 218], [-134, 3, 210], [-150, 5, 224]);
-  for (const [x, z, s] of [[-20, 150, 1], [70, 190, 1.3], [-60, 175, 0.8], [90, 150, 1], [-130, 120, 1.1], [130, 130, 0.9]]) solid(stat, x - 3 * s, z - 2 * s, x + 3 * s, z + 2 * s, 2.2 * s, '#6E6B68');
+  for (const [x, z, s] of [[-40, 132, 1], [64, 212, 1.3], [-70, 196, 0.8], [175, 140, 1], [-130, 120, 1.1], [150, 148, 0.9]]) solid(stat, x - 3 * s, z - 2 * s, x + 3 * s, z + 2 * s, 2.2 * s, '#6E6B68');
   solid(stat, -6, 74, 6, 84, 6, '#B9473C'); rbox(stat, -6.5, 6, 73.5, 6.5, 6.5, 84.5, PAL.cream);
   wallbuy('rifle', 0, 84.2, 1, 'field');
   for (const [x, z] of [[-150, 210], [150, 215], [-240, 130], [250, 120]]) { const u = new MB(); u.box(0, 0.3, 0, 2.2, 0.35, 2.6, '#55595F'); u.box(0.25, 0.65, 0, 1.6, 1.7, 2.3, '#C8CDD2'); prop(u, x, z, 0.4, 2.2, [[-1.1, -1.3, 1.1, 1.3, 2.35]]); }
   prop(vehicleMesh('plow'), -100, 140, Math.PI / 2, 2, [[-2.3, -2, 2.3, 3.9, 2.5]]);
-  prop(vehicleMesh('follow'), 120, 100, 0.3, 2, [[-1, -2.2, 1, 2.2, 2]]);
+  prop(vehicleMesh('follow'), -112, 96, 0.3, 2, [[-1, -2.2, 1, 2.2, 2]]);
 
   // ---------------- trees outside the fence (and the tree line south of the runway)
   let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
