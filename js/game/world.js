@@ -455,7 +455,7 @@ export function rayBox(o, d, c, maxT) {
     let a = (lo - oo) / dd, b = (hi - oo) / dd; if (a > b) [a, b] = [b, a];
     if (a > t0) t0 = a; if (b < t1) t1 = b; return t0 <= t1;
   };
-  if (!sl(o[0], d[0], c.x0, c.x1) || !sl(o[2], d[2], c.z0, c.z1) || !sl(o[1], d[1], -1, c.h)) return null;
+  if (!sl(o[0], d[0], c.x0, c.x1) || !sl(o[2], d[2], c.z0, c.z1) || !sl(o[1], d[1], c.y0 ?? -1, c.h)) return null;   // y0: survival upper-floor pieces
   return t0 > 0.05 ? t0 : null;
 }
 // ray vs a zombie: head sphere first, then the body (vertical cylinder)

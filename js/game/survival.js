@@ -4,7 +4,8 @@
 // XP and the skill tree, and a save that holds all of it.
 import { World, newPlayer, turnTo, PLAYER_R, ZOMBIE_R } from './world.js';
 export { newPlayer };
-import { ITEMS, MELEE, LOOT, SEARCH_TIME, PIECES, RECIPES, SKILLS, SKILL_BRANCHES, NPCS, xpForLevel, START_ITEMS } from './items.js';
+import { ITEMS, MELEE, LOOT, SEARCH_TIME, PIECES, RECIPES, SKILLS, SKILL_BRANCHES, NPCS, xpForLevel, START_ITEMS, LEVEL_H } from './items.js';
+import { BaseNav, BASE_INF } from './basenav.js';
 import { zoneAt } from './map.js';
 import { UNREACHABLE } from './nav.js';
 
@@ -234,50 +235,95 @@ export class SurvivalWorld extends World {
     return PIECES[type].cost.map(([id, n]) => [id, Math.max(1, Math.round(n * k))]);
   }
   footprint(type, x, z, rot) { const D = PIECES[type], w = rot % 2 ? D.d : D.w, d = rot % 2 ? D.w : D.d; return [x - w / 2, z - d / 2, x + w / 2, z + d / 2]; }
-  canPlace(P, type, x, z, rot) {
+  // ---- levels: ground (lv 0) and one floor up (lv 1, on watch platforms and upper floors)
+  overlap(a, b, pad = 0.05) { return a[0] < b[2] - pad && a[2] > b[0] + pad && a[1] < b[3] - pad && a[3] > b[1] + pad; }
+  decks() { return this.structs.filter(s => (PIECES[s.type].deck && !s.lv) || (s.type === 'floor' && s.lv === 1)); }
+  // is there something to stand this level-1 piece on? Floors hang off the edge of a deck; the rest stand on one.
+  supported(type, x, z, rot, ignore = null) {
+    const fp = this.footprint(type, x, z, rot), ds = this.decks().filter(d => d !== ignore);
+    if (type === 'floor') return ds.some(d => this.overlap(fp, this.footprint(d.type, d.x, d.z, d.rot), -0.15)) && !ds.some(d => this.overlap(fp, this.footprint(d.type, d.x, d.z, d.rot), 0.3));
+    return ds.some(d => this.overlap(fp, this.footprint(d.type, d.x, d.z, d.rot), 0.2));
+  }
+  levelFor(P, type) { const D = PIECES[type]; return D.stack && (P.y || 0) > 1.5 ? 1 : 0; }
+  canPlace(P, type, x, z, rot, lv = this.levelFor(P, type)) {
     const D = PIECES[type], S = skillStats(P);
     if (D.skill && !S.engineer) return { ok: false, why: 'Needs the Engineer skill' };
     for (const [id, n] of this.pieceCost(P, type)) if (this.count(P, id) < n) return { ok: false, why: `Needs ${n} ${ITEMS[id].name}` };
     if (Math.hypot(x - P.x, z - P.z) > 9) return { ok: false, why: 'Too far away' };
-    if (!D.floor) {
-      const [x0, z0, x1, z1] = this.footprint(type, x, z, rot), pad = 0.05;
-      for (const c of this.M.colliders) if (!c.off && c.x0 < x1 - pad && c.x1 > x0 + pad && c.z0 < z1 - pad && c.z1 > z0 + pad) return { ok: false, why: 'Something is in the way' };
-      for (const q of [...this.players.values(), ...this.zombies.filter(z => !z.dead)]) if (q.x > x0 - 1 && q.x < x1 + 1 && q.z > z0 - 1 && q.z < z1 + 1) return { ok: false, why: 'Someone is standing there' };
+    if (lv && !D.stack) return { ok: false, why: `A ${D.name.toLowerCase()} can only go on the ground` };
+    const fp = this.footprint(type, x, z, rot);
+    if (lv) {
+      if (!this.supported(type, x, z, rot)) return { ok: false, why: type === 'floor' ? 'An upper floor has to join a watch platform or another upper floor' : 'Up here it has to stand on a watch platform or an upper floor' };
+      for (const c of this.M.colliders) if (!c.off && !c.deck && (c.y0 || 0) > 1.5 && this.overlap(fp, [c.x0, c.z0, c.x1, c.z1])) return { ok: false, why: 'Something is in the way' };
+      for (const q of this.players.values()) if ((q.y || 0) > 1.5 && q.x > fp[0] - 1 && q.x < fp[2] + 1 && q.z > fp[1] - 1 && q.z < fp[3] + 1 && type !== 'floor') return { ok: false, why: 'Someone is standing there' };
+      return { ok: true, lv };
     }
-    return { ok: true };
+    if (!D.floor) {
+      for (const c of this.M.colliders) if (!c.off && (c.y0 || 0) <= 0.5 && this.overlap(fp, [c.x0, c.z0, c.x1, c.z1])) return { ok: false, why: 'Something is in the way' };
+      for (const q of [...this.players.values(), ...this.zombies.filter(z => !z.dead)]) if (q.x > fp[0] - 1 && q.x < fp[2] + 1 && q.z > fp[1] - 1 && q.z < fp[3] + 1) return { ok: false, why: 'Someone is standing there' };
+    }
+    return { ok: true, lv: 0 };
   }
-  place(P, type, x, z, rot, free = false) {
-    if (!free) { const c = this.canPlace(P, type, x, z, rot); if (!c.ok) return c; for (const [id, n] of this.pieceCost(P, type)) this.removeItem(P, id, n); }
+  place(P, type, x, z, rot, free = false, lv = null) {
+    if (lv === null) lv = free ? 0 : this.levelFor(P, type);
+    if (!free) { const c = this.canPlace(P, type, x, z, rot, lv); if (!c.ok) return c; for (const [id, n] of this.pieceCost(P, type)) this.removeItem(P, id, n); }
     const D = PIECES[type], hp = Math.round(D.hp * skillStats(P).structHp);
-    const s = { id: 's' + (SID++), type, x, z, rot, hp, maxHp: hp, open: false, items: D.chest ? [] : null, fuel: D.fire ? CYCLE : D.gen ? 0 : 0, water: 0, waterT: 0 };
+    const s = { id: 's' + (SID++), type, x, z, rot, lv, y: lv ? LEVEL_H : 0, hp, maxHp: hp, open: false, items: D.chest ? [] : null, fuel: D.fire ? CYCLE : D.gen ? 0 : 0, water: 0, waterT: 0 };
     this.structs.push(s); this.structCols(s);
-    if (D.bed) this.bed = s;
+    if (D.bed) this.bed = this.bed || s;
+    if (D.bed && !free) this.bed = s;
     if (!free) { this.xp(P, 4, 'build'); this.emit({ k: 'built', type, x, z, pid: P.id }); }
     return { ok: true, s };
   }
   structCols(s, noRebuild) {
     for (const c of s.cols || []) { const i = this.M.colliders.indexOf(c); if (i >= 0) this.M.colliders.splice(i, 1); }
     s.cols = [];
-    const D = PIECES[s.type]; if (!D.block && !D.fire) { if (!noRebuild) this.nav.rebuild(); return; }
-    const [x0, z0, x1, z1] = this.footprint(s.type, s.x, s.z, s.rot), mk = (a, b, c, d, h) => { const k = { x0: a, z0: b, x1: c, z1: d, h, shoot: D.h > 2.4, struct: s }; this.M.colliders.push(k); s.cols.push(k); return k; };
-    if (D.block === 'frame') {   // a doorway: two side pieces, a 2-unit gap in the middle
+    const D = PIECES[s.type], y = s.lv ? LEVEL_H : 0; s.y = y;
+    this.bgDirty = true;
+    const upFloor = s.type === 'floor' && s.lv === 1;
+    if (!D.block && !D.fire && !D.stairs && !upFloor) { if (!noRebuild) this.nav.rebuild(); return; }
+    const [x0, z0, x1, z1] = this.footprint(s.type, s.x, s.z, s.rot), mk = (a, b, c, d, h) => {
+      const k = { x0: a, z0: b, x1: c, z1: d, h: y + h, shoot: D.h > 2.4, struct: s };
+      if (y > 0) k.y0 = y;
+      this.M.colliders.push(k); s.cols.push(k); return k;
+    };
+    if (upFloor) { const k = mk(x0, z0, x1, z1, 0.15); k.y0 = LEVEL_H - 0.15; k.deck = true; k.shoot = false; }
+    else if (D.stairs) { const k = mk(x0, z0, x1, z1, D.h); k.ramp = true; k.rampDir = s.rot & 3; k.shoot = false; }
+    else if (D.block === 'frame') {   // a doorway: two side pieces, a 2-unit gap in the middle
       if (s.rot % 2) { mk(x0, z0, x1, z0 + 1, D.h); mk(x0, z1 - 1, x1, z1, D.h); } else { mk(x0, z0, x0 + 1, z1, D.h); mk(x1 - 1, z0, x1, z1, D.h); }
-    } else { const k = mk(x0, z0, x1, z1, D.h); if (D.door) k.off = s.open; if (D.fire) k.shoot = false; }
+    } else { const k = mk(x0, z0, x1, z1, D.h); if (D.door) k.off = s.open; if (D.fire) k.shoot = false; if (D.deck) k.deck = true; }
     if (!noRebuild) this.nav.rebuild(); this.flowT = 0;
   }
   removeStruct(s, why) {
     for (const c of s.cols || []) { const i = this.M.colliders.indexOf(c); if (i >= 0) this.M.colliders.splice(i, 1); }
-    this.structs = this.structs.filter(q => q !== s); this.nav.rebuild();
+    this.structs = this.structs.filter(q => q !== s); this.nav.rebuild(); this.bgDirty = true; this.sver = (this.sver || 0) + 1;
     if (s === this.bed) this.bed = this.structs.find(q => PIECES[q.type].bed) || null;
     if (s.items && s.items.length) this.dropBag(s.x, s.z, s.items);
     this.emit({ k: 'structGone', type: s.type, x: s.x, z: s.z, why });
+    // a deck went: whatever stood on it up there comes down
+    if (PIECES[s.type].deck || (s.type === 'floor' && s.lv === 1)) for (const t of this.structs.filter(q => q.lv === 1)) if (this.structs.includes(t) && !this.supported(t.type, t.x, t.z, t.rot, t)) this.removeStruct(t, 'collapsed');
+  }
+  // the floor height under (x,z) for something at height y: decks you are on or step up to, and stairs
+  supportAt(x, z, y = 0) {
+    let best = 0;
+    for (const s of this.structs) {
+      if (Math.abs(s.x - x) > 4 || Math.abs(s.z - z) > 4) continue;
+      const D = PIECES[s.type], fp = this.footprint(s.type, s.x, s.z, s.rot);
+      if (x < fp[0] || x > fp[2] || z < fp[1] || z > fp[3]) continue;
+      if ((D.deck && !s.lv) || (s.type === 'floor' && s.lv === 1)) { if (y >= LEVEL_H - 0.6) best = Math.max(best, LEVEL_H); }
+      else if (D.stairs) {
+        const r = s.rot & 3, t = r === 0 ? (z - fp[1]) / (fp[3] - fp[1]) : r === 1 ? (x - fp[0]) / (fp[2] - fp[0]) : r === 2 ? (fp[3] - z) / (fp[3] - fp[1]) : (fp[2] - x) / (fp[2] - fp[0]);
+        const h = Math.max(0, Math.min(1, t)) * LEVEL_H; if (y >= h - 0.9) best = Math.max(best, h);
+      }
+    }
+    return best;
   }
   damageStruct(s, dmg) {
     if (!this.structs.includes(s)) return;
     s.hp -= dmg; this.emit({ k: 'structHit', x: s.x, z: s.z });
     if (s.hp <= 0) this.removeStruct(s, 'broken');
   }
-  toggleDoor(s) { s.open = !s.open; for (const c of s.cols) c.off = s.open; this.nav.rebuild(); this.emit({ k: 'door2', open: s.open, x: s.x, z: s.z }); }
+  toggleDoor(s) { s.open = !s.open; for (const c of s.cols) c.off = s.open; this.nav.rebuild(); this.bgDirty = true; this.emit({ k: 'door2', open: s.open, x: s.x, z: s.z }); }
   // ---------------------------------------------------------------- noise and zombies
   noise(x, z, r) {
     for (const q of this.zombies) if (!q.dead && q.state !== 'chase' && q.state !== 'horde' && q.state !== 'attack' && Math.hypot(q.x - x, q.z - z) < r) { q.state = 'investigate'; q.gx = x + rand(-3, 3); q.gz = z + rand(-3, 3); q.tLost = 0; }
@@ -321,7 +367,8 @@ export class SurvivalWorld extends World {
     this.downTick(dt);
     const P = this.lead();
     this.director(dt);
-    if (this.navDirty) { this.navDirty += dt; if (this.navDirty > 0.6) { this.navDirty = 0; this.nav.rebuild(); } }
+    if (this.navDirty) { this.navDirty += dt; if (this.navDirty > 0.6) { this.navDirty = 0; this.nav.rebuild(); this.bgDirty = true; } }
+    this.baseNavTick(dt);
     this.flowT -= dt;
     if (this.flowT <= 0) { this.flowT = 0.3; const t = this.standingPlayers().map(p => [p.x, p.z]); for (const q of this.npcs) if (q.state === 'base' || q.state === 'follow') t.push([q.x, q.z]); this.nav.flow(t, 130); }
     this.zombieTick(dt);
@@ -330,6 +377,26 @@ export class SurvivalWorld extends World {
     this.structTick(P, dt);
     this.npcTick(dt);
     this.zombies = this.zombies.filter(z => !z.dead || z.t < 2.2);
+  }
+  // the base's fine grid: rebuilt only when structures change; the zombies' flow over it only while some are near
+  baseNavTick(dt) {
+    if (!this.bed) { this.bg = null; return; }
+    this.bgT = (this.bgT || 0) - dt;
+    const b = this.bed;
+    if ((this.bgDirty || !this.bg || this.bg.bedId !== b.id) && this.bgT <= 0) {
+      let ext = 14; for (const s of this.structs) { const d = Math.max(Math.abs(s.x - b.x), Math.abs(s.z - b.z)); if (d < 55) ext = Math.max(ext, d + 14); }
+      const half = Math.min(64, Math.ceil(ext / 4) * 4);
+      if (!this.bg || this.bg.bedId !== b.id || this.bg.half !== half) { this.bg = new BaseNav(b.x, b.z, half); this.bg.bedId = b.id; }
+      this.bg.build(this.M.colliders); this.bgDirty = false; this.bgT = 0.5; this.bgFlowT = 0;
+    }
+    const bg = this.bg; if (!bg) return;
+    this.bgFlowT = (this.bgFlowT || 0) - dt;
+    if (this.bgFlowT <= 0) {
+      this.bgFlowT = 0.4;
+      const near = this.zombies.some(z => !z.dead && bg.contains(z.x, z.z, -20));
+      const pts = []; if (near) { for (const p of this.standingPlayers()) if (bg.contains(p.x, p.z, 1)) pts.push([p.x, p.z]); for (const q of this.npcs) if ((q.state === 'base' || q.state === 'follow') && q.hp > 0 && bg.contains(q.x, q.z, 1)) pts.push([q.x, q.z]); }
+      bg.active = pts.length > 0; if (bg.active) bg.flow(pts);
+    }
   }
   vitals(P, dt) {
     const S = skillStats(P), sec = dt * (this.sleeping ? 0 : 1);
@@ -430,7 +497,7 @@ export class SurvivalWorld extends World {
         z.yaw = turnTo(z.yaw, Math.atan2(tx - z.x, tz - z.z), dt * 6);
         if (z.atkT >= 0.5 && !z.struck) {
           z.struck = true;
-          if (td < 3.4 && tgt) { if (tgt === P) this.hurt(P, (18 + this.day * 1.5) * (z.brute ? 2 : 1), z); else { tgt.hp -= 20; if (tgt.hp <= 0) this.npcDied(tgt); } }
+          if (td < 3.4 && tgt && (tgt.y || 0) < 1.2) { if (tgt === P) this.hurt(P, (18 + this.day * 1.5) * (z.brute ? 2 : 1), z); else { tgt.hp -= 20; if (tgt.hp <= 0) this.npcDied(tgt); } }
         }
         if (z.atkT >= 1.05) { z.state = z.horde ? 'horde' : 'chase'; z.atkCd = 0.25; }
         continue;
@@ -439,7 +506,22 @@ export class SurvivalWorld extends World {
       let gx, gz, spd = z.speed * (night ? 1.3 : 1);
       if (z.state === 'chase' || z.state === 'horde') {
         if (!tgt) { z.state = 'wander'; continue; }
-        if (td < 2.6 && z.atkCd <= 0) { z.state = 'attack'; z.atkT = 0; z.struck = false; z.struct = null; this.emit({ k: 'zatk', x: z.x, z: z.z }); continue; }
+        const up = (tgt.y || 0) > 1.2;   // their target is up on a platform or an upper floor: they can't climb
+        if (up && td < 4.5 && z.atkCd <= 0) {   // tear at what holds it up instead
+          const sup = this.structs.filter(q => !q.lv && (PIECES[q.type].block || PIECES[q.type].stairs)).map(q => { const f = this.footprint(q.type, q.x, q.z, q.rot); return { q, d: Math.hypot(z.x - Math.max(f[0], Math.min(z.x, f[2])), z.z - Math.max(f[1], Math.min(z.z, f[3]))) }; }).filter(o => o.d < 1.8).sort((a, b) => a.d - b.d)[0];
+          if (sup) { z.state = 'attack'; z.atkT = 0; z.struck = false; z.struct = sup.q; z.yaw = Math.atan2(sup.q.x - z.x, sup.q.z - z.z); continue; }
+        }
+        if (!up && td < 2.6 && z.atkCd <= 0) { z.state = 'attack'; z.atkT = 0; z.struck = false; z.struct = null; this.emit({ k: 'zatk', x: z.x, z: z.z }); continue; }
+        // at the base: the fine grid knows the doorways; walk in through an opening if there is one
+        const bg = this.bg && this.bg.active ? this.bg : null;
+        z.route = -1;
+        if (bg && bg.contains(z.x, z.z, 1) && bg.contains(tx, tz, 1)) {
+          if (td < 14 && bg.los(z.x, z.z, tx, tz)) { gx = tx; gz = tz; z.route = 1; z.tLost = 0; }
+          else { const n = bg.next(z.x, z.z); if (n) { gx = n[0]; gz = n[1]; z.route = 1; z.tLost = 0; } else z.route = 0; }   // 0: sealed in, break through
+        }
+        if (z.route === 0) { gx = tx; gz = tz; }
+        else if (z.route === 1) { }
+        else {
         const los = td < 18 && this.nav.los(z.x, z.z, tx, tz);
         if (los) { gx = tx; gz = tz; z.tLost = 0; }
         else {
@@ -447,6 +529,7 @@ export class SurvivalWorld extends World {
           if (n) { gx = n[0]; gz = n[1]; } else { gx = tx; gz = tz; }
           z.tLost += dt;
           if (z.state === 'chase' && z.tLost > 9 && td > 50 && tgt) { z.state = 'investigate'; z.gx = tx; z.gz = tz; }
+        }
         }
       } else if (z.state === 'investigate') {
         gx = z.gx; gz = z.gz; spd *= 0.75;
@@ -463,7 +546,7 @@ export class SurvivalWorld extends World {
       if ((z.state === 'chase' || z.state === 'horde') && z.atkCd <= 0 && dl > 0.01) {
         const ax = z.x + dx * 1.4, az = z.z + dz * 1.4;
         const blocking = this.structs.find(s => s.cols && s.cols.some(c => !c.off && ax > c.x0 - 0.7 && ax < c.x1 + 0.7 && az > c.z0 - 0.7 && az < c.z1 + 0.7));
-        if (blocking && (z.stuck > 0.6 || td > 2.5)) { z.state = 'attack'; z.atkT = 0; z.struck = false; z.struct = blocking; z.yaw = Math.atan2(dx, dz); continue; }
+        if (blocking && (z.route === 1 ? z.stuck > 1.5 : (z.stuck > 0.6 || td > 2.5))) { z.state = 'attack'; z.atkT = 0; z.struck = false; z.struct = blocking; z.yaw = Math.atan2(dx, dz); continue; }
       }
       // separation
       let sx = 0, sz = 0;
@@ -527,7 +610,7 @@ export class SurvivalWorld extends World {
     const mate = this.standingPlayers().find(q => q !== P);
     if (!this.bed && !mate) return false;
     const at = this.bed || mate;
-    P.dead = false; P.down = false; P.x = at.x + 3; P.z = at.z; this.nav.collide(P, PLAYER_R); P.tpN = (P.tpN || 0) + 1;
+    P.dead = false; P.down = false; P.x = at.x + 3; P.z = at.z; P.y = 0; P.vy = 0; this.nav.collide(P, PLAYER_R); P.tpN = (P.tpN || 0) + 1;
     P.hp = skillStats(P).maxHp * 0.6; P.hunger = Math.max(P.hunger, 45); P.thirst = Math.max(P.thirst, 45); P.stamina = 1;
     if (this.bed) for (const z of this.zombies) if (!z.dead && Math.hypot(z.x - P.x, z.z - P.z) < 30) { z.dead = true; z.t = 99; }
     this.addItem(P, 'water', 1); this.addItem(P, 'snack', 1);
@@ -539,7 +622,7 @@ export class SurvivalWorld extends World {
   meleeWith(P, W) {
     const S = skillStats(P); let n = 0;
     const fx = Math.sin(P.yaw), fz = Math.cos(P.yaw);
-    const zs = this.zombies.filter(z => !z.dead).map(z => ({ z, d: Math.hypot(z.x - P.x, z.z - P.z) })).filter(o => o.d < W.range * (o.z.brute ? 1.2 : 1)).sort((a, b) => a.d - b.d);
+    const zs = this.zombies.filter(z => !z.dead && Math.abs((z.y || 0) - (P.y || 0)) < 1.6).map(z => ({ z, d: Math.hypot(z.x - P.x, z.z - P.z) })).filter(o => o.d < W.range * (o.z.brute ? 1.2 : 1)).sort((a, b) => a.d - b.d);
     for (const { z, d } of zs) {
       const dot = ((z.x - P.x) * fx + (z.z - P.z) * fz) / (d || 1);
       if (dot < Math.cos(W.arc)) continue;
@@ -587,13 +670,13 @@ export class SurvivalWorld extends World {
     }
     // the mechanic patches things up, the cook cooks, the guard shoots
     for (const q of this.npcs) {
-      if (q.state !== 'base' || !q.fed || q.hp <= 0) continue;
+      if (q.state !== 'base' || !q.fed || q.hp <= 0 || q.pose === 'sleep') continue;
       q.timer -= dt;
       if (q.def.role === 'mechanic' && q.timer <= 0) { q.timer = 5; for (const s of this.structs) if (s.hp < s.maxHp && Math.hypot(s.x - q.x, s.z - q.z) < 35) s.hp = Math.min(s.maxHp, s.hp + 12); }
       if (q.def.role === 'cook' && q.timer <= 0) { q.timer = hourSec * 3; for (const c of this.baseChests()) { const it = c.items.find(i => ITEMS[i.id].cook); if (it) { const out = ITEMS[it.id].cook; it.n--; if (it.n <= 0) c.items.splice(c.items.indexOf(it), 1); const ex = c.items.find(i => i.id === out); if (ex) ex.n++; else c.items.push({ id: out, n: 1 }); this.emit({ k: 'cooked', name: q.def.name }); break; } } }
       if (q.def.role === 'guard' && q.timer <= 0) {
         const z = this.zombies.filter(z => !z.dead && Math.hypot(z.x - q.x, z.z - q.z) < 32).sort((a, b) => Math.hypot(a.x - q.x, a.z - q.z) - Math.hypot(b.x - q.x, b.z - q.z))[0];
-        if (z) { q.timer = 1.2; q.yaw = Math.atan2(z.x - q.x, z.z - q.z); this.emit({ k: 'shot', by: 'npc:' + q.id, o: [q.x, 2.35, q.z], ends: [[z.x, 2.3, z.z]], w: 'pistol', hits: [{ x: z.x, y: 2.3, z: z.z, head: false, kill: false, pts: 0 }] }); this.damageZombie(z, 70, P, { via: 'npc' }); }
+        if (z) { q.timer = 1.2; q.yaw = Math.atan2(z.x - q.x, z.z - q.z); this.emit({ k: 'shot', by: 'npc:' + q.id, o: [q.x, 2.35 + (q.y || 0), q.z], ends: [[z.x, 2.3, z.z]], w: 'pistol', hits: [{ x: z.x, y: 2.3, z: z.z, head: false, kill: false, pts: 0 }] }); this.damageZombie(z, 70, P, { via: 'npc' }); }
         else q.timer = 0.4;
       }
     }
@@ -668,10 +751,12 @@ export class SurvivalWorld extends World {
         if (q.chkT > 4) { q.stuck = far > 12 && far > (q.chkD ?? 1e9) - 3; q.chkT = 0; q.chkD = far; }
         if (far > 70 || q.stuck) { q.stuck = false; q.chkD = 1e9; const [sx, sz] = this.nav.snap(P.x - Math.sin(P.yaw) * 3, P.z - Math.cos(P.yaw) * 3); q.x = sx; q.z = sz; this.nav.collide(q, PLAYER_R); }
       } else if (q.state === 'tobase' || q.state === 'base') {
-        const b = this.bed; if (!b) { q.state = 'met'; continue; }
-        const i = this.npcs.filter(n => n.state === 'base' || n.state === 'tobase').indexOf(q), a = i * 1.1, hx = b.x + Math.cos(a) * 6, hz = b.z + Math.sin(a) * 6;
-        if (Math.hypot(hx - q.x, hz - q.z) > 1.5) { gx = hx; gz = hz; spd = 6; q.walk += dt; if (q.walk > 5 || Math.hypot(P.x - q.x, P.z - q.z) > 60) { q.x = hx; q.z = hz; q.walk = 0; } }
-        else if (q.state === 'tobase') q.state = 'base';
+        const b = this.bed; if (!b) { q.state = 'met'; q.y = 0; q.pose = 'stand'; continue; }
+        if (q.state === 'tobase') {
+          const i = this.npcs.filter(n => n.state === 'base' || n.state === 'tobase').indexOf(q), a = i * 1.1, hx = b.x + Math.cos(a) * 6, hz = b.z + Math.sin(a) * 6;
+          if (Math.hypot(hx - q.x, hz - q.z) > 1.5) { gx = hx; gz = hz; spd = 6; q.walk += dt; if (q.walk > 5 || Math.hypot(P.x - q.x, P.z - q.z) > 60) { q.x = hx; q.z = hz; q.walk = 0; } }
+          else q.state = 'base';
+        } else { this.baseLife(q, dt); continue; }
       }
       if (gx !== null) {
         let dx = gx - q.x, dz = gz - q.z; const d = Math.hypot(dx, dz);
@@ -682,6 +767,114 @@ export class SurvivalWorld extends World {
       } else { q.moving = 0; const np = this.nearestPlayer(q.x, q.z); if (q.state !== 'hidden' && np) q.yaw = turnTo(q.yaw, Math.atan2(np.x - q.x, np.z - q.z), dt * 2); }
       q.ph = (q.ph || 0) + (q.moving ? dt * 7 : 0);
     }
+  }
+  // ---------------------------------------------------------------- life at the base (Base life update)
+  // Each recruited survivor works a little routine around the base: a spot that fits their role (Rosa at the
+  // campfire, Gus at the workbench, Dale up on a watch platform, Amara by the bed, Reyes keeping watch at the edge,
+  // Milo poking around), with walks between the base's chests, fires and other structures. At night each takes a
+  // free bed (more beds, more sleepers) and wakes when zombies come close.
+  baseSpots() {
+    const b = this.bed, out = [];
+    for (const s of this.structs) {
+      if (s.lv || Math.hypot(s.x - b.x, s.z - b.z) > 40) continue;
+      const D = PIECES[s.type]; if (s.type === 'spikes' || D.floor) continue;
+      out.push({ s, ...this.spotBy(s, 1.6) });
+    }
+    return out;
+  }
+  // a standing spot next to a structure, on its side facing the bed, looking at it
+  spotBy(s, gap) {
+    const b = this.bed, f = this.footprint(s.type, s.x, s.z, s.rot);
+    let dx = b.x - s.x, dz = b.z - s.z; const l = Math.hypot(dx, dz);
+    if (l < 0.5) { dx = 1; dz = 0; } else { dx /= l; dz /= l; }
+    const hw = (f[2] - f[0]) / 2, hd = (f[3] - f[1]) / 2, k = Math.min(hw / Math.max(1e-3, Math.abs(dx)), hd / Math.max(1e-3, Math.abs(dz)));
+    const x = s.x + dx * (k + gap), z = s.z + dz * (k + gap);
+    return { x, z, yaw: Math.atan2(s.x - x, s.z - z) };
+  }
+  roleTask(q) {
+    const b = this.bed, role = q.def.role, near = (t) => this.structs.filter(s => !s.lv && t(s) && Math.hypot(s.x - b.x, s.z - b.z) < 40).sort((a, c) => Math.hypot(a.x - b.x, a.z - b.z) - Math.hypot(c.x - b.x, c.z - b.z))[0];
+    const ring = (r) => { const a = Math.random() * Math.PI * 2; let x = b.x + Math.cos(a) * r, z = b.z + Math.sin(a) * r; const bg = this.bg; if (bg) { const c = bg.cell(x, z); if (c >= 0 && bg.blocked[c]) { x = b.x + Math.cos(a) * r * 0.6; z = b.z + Math.sin(a) * r * 0.6; } } return { x, z, yaw: Math.atan2(x - b.x, z - b.z) }; };
+    if (role === 'cook') { const f = near(s => PIECES[s.type].fire && s.fuel > 0) || near(s => PIECES[s.type].fire) || near(s => PIECES[s.type].chest); if (f) return { ...this.spotBy(f, 1.0), anim: 'cook', dwell: [14, 24] }; }
+    if (role === 'mechanic') { const w = near(s => PIECES[s.type].bench) || near(s => s.type === 'generator'); if (w) return { ...this.spotBy(w, 0.9), anim: 'work', dwell: [14, 24] }; }
+    if (role === 'guard') { const p = near(s => s.type === 'platform'); if (p) return { x: p.x, z: p.z, yaw: Math.atan2(p.x - b.x, p.z - b.z), climb: p, anim: 'watch', dwell: [30, 50] }; return { ...ring(Math.min(16, this.baseExtent() * 0.8)), anim: 'watch', dwell: [10, 16] }; }
+    if (role === 'nurse') return { ...this.spotBy(b, 1.2), anim: 'tend', dwell: [14, 22] };
+    if (role === 'pilot') return { ...ring(Math.min(18, this.baseExtent() * 0.85)), anim: 'watch', dwell: [16, 26] };
+    return null;   // the scavenger (and anyone without their spot) just wanders
+  }
+  baseExtent() { const b = this.bed; let e = 8; for (const s of this.structs) { const d = Math.hypot(s.x - b.x, s.z - b.z); if (d < 40) e = Math.max(e, d); } return e; }
+  pickTask(q) {
+    const spots = this.baseSpots(), rnd = (a, c) => a + Math.random() * (c - a);
+    const role = q.def.role === 'scavenger' ? null : this.roleTask(q);
+    q.leg = (q.leg || 0) + 1;
+    let t;
+    if (role && (q.leg % 2 === 1 || !spots.length)) t = role;
+    else if (spots.length) { const sp = spots[Math.floor(Math.random() * spots.length)]; t = { x: sp.x, z: sp.z, yaw: sp.yaw, anim: PIECES[sp.s.type].chest ? 'rummage' : 'idle', dwell: q.def.role === 'scavenger' ? [6, 12] : [4, 8] }; }
+    else t = { ...this.spotBy(this.bed, 3), anim: 'idle', dwell: [6, 10] };
+    t.until = 0; t.dwellT = rnd(t.dwell[0], t.dwell[1]);
+    this.routeTo(q, t);
+    q.task = t;
+  }
+  routeTo(q, t) {
+    t.path = null; t.walkT = 0;
+    if (q.y > 0.5 && !(t.climb && Math.hypot(q.x - t.x, q.z - t.z) < 0.5)) this.hopDown(q);
+    if (this.bg && this.bg.contains(q.x, q.z, 1) && this.bg.contains(t.x, t.z, 1)) t.path = this.bg.path(q.x, q.z, t.x, t.z);
+  }
+  hopDown(q) {
+    const p = this.structs.find(s => s.type === 'platform' && Math.abs(s.x - q.x) < 2.2 && Math.abs(s.z - q.z) < 2.2), b = this.bed;
+    if (p) { const sp = this.spotBy(p, 0.9); q.x = sp.x; q.z = sp.z; }
+    q.y = 0;
+  }
+  bedsFor() {   // night: survivors take the beds in turn (the respawn bed included; players never lie in them)
+    const beds = this.structs.filter(s => PIECES[s.type].bed && !s.lv && Math.hypot(s.x - this.bed.x, s.z - this.bed.z) < 45);
+    const sleepers = this.npcs.filter(n => n.state === 'base' && n.hp > 0);
+    const map = new Map(); sleepers.forEach((n, i) => { if (beds[i]) map.set(n.id, beds[i]); });
+    return map;
+  }
+  baseLife(q, dt) {
+    q.pose = q.pose || 'stand'; q.y = q.y || 0;
+    q.awakeT = Math.max(0, (q.awakeT || 0) - dt);
+    const danger = this.zombies.some(z => !z.dead && Math.hypot(z.x - q.x, z.z - q.z) < 16);
+    // ---- night: to bed
+    if (this.night && !danger && q.awakeT <= 0) {
+      const bed = this.bedsFor().get(q.id);
+      if (bed) {
+        if (q.pose === 'sleep') { q.moving = 0; return; }
+        if (!q.task || q.task.bed !== bed) { const sp = this.spotBy(bed, 0.6); const t = { x: sp.x, z: sp.z, yaw: sp.yaw, bed, anim: 'idle', dwell: [1, 1], dwellT: 0.5 }; this.routeTo(q, t); q.task = t; }
+        if (this.walkTask(q, dt)) { q.pose = 'sleep'; q.x = bed.x; q.z = bed.z; q.y = 0; q.yaw = (bed.rot || 0) * Math.PI / 2; q.moving = 0; }
+        return;
+      }
+    }
+    if (q.pose === 'sleep') {   // woken: by zombies close by, or the morning
+      q.pose = 'stand'; const bed = this.structs.find(s => PIECES[s.type].bed && Math.hypot(s.x - q.x, s.z - q.z) < 0.5);
+      if (bed) { const sp = this.spotBy(bed, 0.6); q.x = sp.x; q.z = sp.z; }
+      if (danger) { q.awakeT = 30; if (this.time - (q.wokeAt || -1e9) > 60) { q.wokeAt = this.time; this.emit({ k: 'npcWoke', name: q.def.name }); } }
+      q.task = null;
+    }
+    if (danger && this.night) q.awakeT = Math.max(q.awakeT, 10);
+    // ---- day (or awake): the routine
+    if (!q.task || q.task.bed) this.pickTask(q);
+    const t = q.task;
+    if (!t.arrived) { if (this.walkTask(q, dt)) { t.arrived = true; if (t.climb && this.structs.includes(t.climb)) { q.x = t.climb.x; q.z = t.climb.z; q.y = LEVEL_H; } } return; }
+    q.moving = 0; q.anim = t.anim;
+    t.dwellT -= dt;
+    const look = t.anim === 'watch' ? t.yaw + Math.sin(this.time * 0.4 + q.ph) * 0.9 : t.yaw + Math.sin(this.time * 0.7 + (q.ph || 0)) * 0.15;
+    q.yaw = turnTo(q.yaw, look, dt * 3);
+    if (t.dwellT <= 0 || (t.climb && !this.structs.includes(t.climb))) { if (q.y > 0.5 && !(t.climb && this.structs.includes(t.climb))) q.y = 0; q.task = null; }
+  }
+  // walk a survivor along the task's path (around walls, through doorways); true when there
+  walkTask(q, dt) {
+    const t = q.task; q.anim = 'walk';
+    if (q.y > 0.5 && !(t.climb && Math.hypot(q.x - t.climb.x, q.z - t.climb.z) < 0.5)) this.hopDown(q);
+    let gx = t.x, gz = t.z;
+    if (t.path && t.path.length) { const w = t.path[0]; gx = w[0]; gz = w[1]; if (Math.hypot(w[0] - q.x, w[1] - q.z) < 0.6) t.path.shift(); }
+    const reach = t.climb ? 3.2 : 0.6, dx = gx - q.x, dz = gz - q.z, d = Math.hypot(dx, dz), left = Math.hypot(t.x - q.x, t.z - q.z);
+    if (left < reach) { q.moving = 0; return true; }
+    const spd = 4.2;
+    q.x += dx / (d || 1) * Math.min(d, spd * dt); q.z += dz / (d || 1) * Math.min(d, spd * dt);
+    q.yaw = turnTo(q.yaw, Math.atan2(dx, dz), dt * 8); q.moving = 1; q.ph = (q.ph || 0) + dt * 7;
+    this.nav.collide(q, 0.7);
+    t.walkT += dt; if (t.walkT > 12) { q.x = t.x; q.z = t.z; return true; }   // stuck somewhere: they get there anyway
+    return false;
   }
   // ---------------------------------------------------------------- sleeping
   canSleep(P) {
@@ -713,7 +906,8 @@ export class SurvivalWorld extends World {
       others,
       v: 3, day: this.day, clock: this.clock, total: this.total, power: this.power, found: this.found,
       player: { x: P.x, z: P.z, yaw: P.yaw, hp: P.hp, hunger: P.hunger, thirst: P.thirst, inv: P.inv, hotbar: P.hotbar, sel: P.sel, armor: P.armor, xp: P.xp, level: P.level, spts: P.spts, skills: P.skills, packs: P.packs, battery: P.battery, recipes: P.recipes, dead: P.dead, name: P.name, av: P.av, kills: P.kills },
-      structs: this.structs.map(s => ({ type: s.type, x: s.x, z: s.z, rot: s.rot, hp: s.hp, maxHp: s.maxHp, open: s.open, items: s.items, fuel: s.fuel, water: s.water })),
+      bedAt: this.bed ? [this.bed.x, this.bed.z] : null,
+      structs: this.structs.map(s => ({ type: s.type, x: s.x, z: s.z, rot: s.rot, lv: s.lv || 0, hp: s.hp, maxHp: s.maxHp, open: s.open, items: s.items, fuel: s.fuel, water: s.water })),
       conts: this.M.containers.filter(c => c.empty || c.locked === false).map(c => [c.id, c.empty ? 1 : 0, Math.round(c.refillAt), c.locked ? 1 : 0]),
       bags: this.bags.map(b => ({ x: b.x, z: b.z, items: b.items, deathBag: !!b.deathBag })),
       npcs: this.npcs.map(q => ({ id: q.id, x: q.x, z: q.z, home: q.home, state: q.state, step: q.step, done: q.done, kills: q.kills, hp: q.hp, fed: q.fed, accepted: !!q.accepted, ready: !!q.ready })),
@@ -726,7 +920,8 @@ export class SurvivalWorld extends World {
     this.day = d.day; this.clock = d.clock; this.total = d.total; this.power = !!d.power; this.found = d.found || {};
     UID = Math.max(UID, d.uid || 1);
     Object.assign(P, d.player, { down: false, lightOn: false });
-    for (const s of d.structs || []) { const r = this.place(P, s.type, s.x, s.z, s.rot, true); if (r.s) Object.assign(r.s, { hp: s.hp, maxHp: s.maxHp, open: s.open, items: s.items, fuel: s.fuel, water: s.water || 0 }); if (r.s && PIECES[s.type].door) for (const c of r.s.cols) c.off = s.open; }
+    for (const s of (d.structs || []).filter(s => PIECES[s.type]).sort((a, b) => (a.lv || 0) - (b.lv || 0))) { const r = this.place(P, s.type, s.x, s.z, s.rot, true, s.lv || 0); if (r.s) Object.assign(r.s, { hp: s.hp, maxHp: s.maxHp, open: s.open, items: s.items, fuel: s.fuel, water: s.water || 0 }); if (r.s && PIECES[s.type].door) for (const c of r.s.cols) c.off = s.open; }
+    if (d.bedAt) this.bed = this.structs.find(s => PIECES[s.type].bed && s.x === d.bedAt[0] && s.z === d.bedAt[1]) || this.bed;
     const byId = new Map(this.M.containers.map(c => [c.id, c]));
     for (const [id, empty, refill, locked] of d.conts || []) { const c = byId.get(id); if (c) { c.empty = !!empty; c.refillAt = refill; c.locked = !!locked; } }
     this.bags = (d.bags || []).map(b => ({ id: 'b' + (SID++), kind: 'bag', bag: true, x: b.x, z: b.z, items: b.items, deathBag: b.deathBag, empty: false }));
@@ -746,10 +941,10 @@ export class SurvivalWorld extends World {
       p: this.plist.map(p => ({ id: p.id, nm: p.name, av: p.av, x: r1(p.x), z: r1(p.z), y: r1(p.y || 0), yaw: r2(p.yaw), hp: Math.round(p.hp), mh: skillStats(p).maxHp, dn: p.down ? 1 : 0, dd: p.dead ? 1 : 0, bl: Math.round(p.bleed || 0), rv: r2(p.revT || 0), ho: p.hold || null, w: p.wkey, sp: p.sprint ? 1 : 0, ph: r2(p.walkPh || 0), mv: r2(p.moved || 0), lt: p.lightOn ? 1 : 0, sw: r2(p.swingT || 0), st: r2(p.shotT || 0), lv: p.level, tp: p.tpN || 0 })),
       n: this.nades.map(n => [r1(n.x), r1(n.y), r1(n.z)]),
       f: this.fires.map(f => [r1(f.x), r1(f.z), f.r, r1(f.t)]),
-      q: this.npcs.map(q => [q.id, r1(q.x), r1(q.z), r2(q.yaw), q.state, q.step, q.accepted ? 1 : 0, q.ready ? 1 : 0, q.done ? 1 : 0, q.kills, Math.round(q.hp), q.fed ? 1 : 0, q.moving ? 1 : 0, q.leader || null]),
+      q: this.npcs.map(q => [q.id, r1(q.x), r1(q.z), r2(q.yaw), q.state, q.step, q.accepted ? 1 : 0, q.ready ? 1 : 0, q.done ? 1 : 0, q.kills, Math.round(q.hp), q.fed ? 1 : 0, q.moving ? 1 : 0, q.leader || null, r1(q.y || 0), q.pose === 'sleep' ? 1 : 0, q.anim || null]),
     };
     if (slow) {
-      s.s = this.structs.map(t => [t.id, t.type, t.x, t.z, t.rot, Math.round(t.hp), t.maxHp, t.open ? 1 : 0, Math.round(t.fuel), t.water || 0, t.items || null]);
+      s.s = this.structs.map(t => [t.id, t.type, t.x, t.z, t.rot, Math.round(t.hp), t.maxHp, t.open ? 1 : 0, Math.round(t.fuel), t.water || 0, t.items || null, t.lv || 0]);
       s.bed = this.bed ? this.bed.id : null;
       s.b = this.bags.map(b => [b.id, r1(b.x), r1(b.z), b.deathBag ? 1 : 0]);
       s.c = this.M.containers.filter(c => c.empty || c.locked === false).map(c => [c.id, c.empty ? 1 : 0, Math.round(c.refillAt), c.locked ? 1 : 0]);
@@ -790,7 +985,7 @@ export class SurvivalWorld extends World {
     this.fires = s.f.map(a => ({ x: a[0], z: a[1], r: a[2], t: a[3] }));
     for (const a of s.q) {
       const q = this.npcs.find(n => n.id === a[0]); if (!q) continue;
-      Object.assign(q, { x: a[1], z: a[2], yaw: a[3], state: a[4], step: a[5], accepted: !!a[6], ready: !!a[7], done: !!a[8], kills: a[9], hp: a[10], fed: a[11], moving: a[12], leader: a[13] });
+      Object.assign(q, { x: a[1], z: a[2], yaw: a[3], state: a[4], step: a[5], accepted: !!a[6], ready: !!a[7], done: !!a[8], kills: a[9], hp: a[10], fed: a[11], moving: a[12], leader: a[13], y: a[14] || 0, pose: a[15] ? 'sleep' : 'stand', anim: a[16] || null });
       q.ph = (q.ph || 0) + (q.moving ? 0.7 : 0);
     }
     if (s.s) {
@@ -799,7 +994,7 @@ export class SurvivalWorld extends World {
       for (const a of s.s) {
         keep.add(a[0]);
         let t = have.get(a[0]);
-        if (!t) { t = { id: a[0], type: a[1], x: a[2], z: a[3], rot: a[4], cols: [] }; this.structs.push(t); this.structCols(t, true); changed = true; }
+        if (!t) { t = { id: a[0], type: a[1], x: a[2], z: a[3], rot: a[4], lv: a[11] || 0, cols: [] }; this.structs.push(t); this.structCols(t, true); changed = true; }
         const wasOpen = t.open;
         Object.assign(t, { hp: a[5], maxHp: a[6], open: !!a[7], fuel: a[8], water: a[9], items: a[10] });
         if (PIECES[t.type].door && wasOpen !== t.open) { for (const c of t.cols) c.off = t.open; changed = true; }

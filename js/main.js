@@ -128,7 +128,7 @@ class App {
     $('quitBtn').onclick = () => this.quit();
     $('restartBtn').onclick = () => this.restart();
     $('menuBtn').onclick = () => this.quit();
-    this.updateBest();
+    this.updateMenu();   // Continue shows straight away when there is a saved game (fix: it only appeared after quitting)
   }
   updateBest() {
     const b = load(BEST_KEY, { round: 0 }).round, sv = hasSave();

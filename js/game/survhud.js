@@ -152,7 +152,8 @@ export class SurvHud extends Hud {
       const D = PIECES[k], cost = W.pieceCost(P, k), can = cost.every(([id, n]) => W.count(P, id) >= n) && (!D.skill || skillStats(P).engineer);
       return `<button class="bcell ${B && B.i === i ? 'on' : ''} ${can ? '' : 'poor'}" data-act="piece:${i}"><b>${i < 10 ? (i + 1) % 10 : ''}</b><span>${esc(D.name)}</span><i>${D.skill && !skillStats(P).engineer ? 'Engineer skill' : cost.map(([id, n]) => ITEMS[id].icon + n).join(' ')}</i></button>`;
     }).join('');
-    return `<div class="bbar">${cells}</div><div class="bkeys"><kbd>Wheel</kbd>/<kbd>1</kbd>–<kbd>0</kbd> piece · <kbd>R</kbd> rotate · <kbd>Left click</kbd> place · <kbd>Right click</kbd>/<kbd>X</kbd> done <span id="bwhy"></span></div>`;
+    const up = B && W.levelFor(P, PIECE_ORDER[B.i]);
+    return `<div class="bbar">${cells}</div><div class="bkeys">${(P.y || 0) > 1.5 ? `<b class="good">${up ? 'Building up here (level 2)' : 'This piece only goes on the ground'}</b> · ` : ''}<kbd>Wheel</kbd>/<kbd>1</kbd>–<kbd>0</kbd> piece · <kbd>R</kbd> rotate · <kbd>Left click</kbd> place · <kbd>Right click</kbd>/<kbd>X</kbd> done <span id="bwhy"></span></div>`;
   }
   ui_dead(ses) {
     const d = ses.uiData || {}, W = ses.world;

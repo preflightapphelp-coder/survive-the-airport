@@ -29,11 +29,14 @@ export class Nav {
     this.buckets = new Map();
     for (const c of this.M.colliders) {
       if (c.off) continue;
+      const raised = (c.y0 || 0) > 0.5;   // survival upper-floor pieces: in the collision buckets, not in the ground grid
+      if (!raised) {
       const i0 = Math.max(0, Math.floor((c.x0 - R - this.x0) / CELL)), i1 = Math.min(this.W - 1, Math.floor((c.x1 + R - this.x0) / CELL));
       const j0 = Math.max(0, Math.floor((c.z0 - R - this.z0) / CELL)), j1 = Math.min(this.H - 1, Math.floor((c.z1 + R - this.z0) / CELL));
       for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
         const cx = this.x0 + (i + 0.5) * CELL, cz = this.z0 + (j + 0.5) * CELL;
         if (cx > c.x0 - R && cx < c.x1 + R && cz > c.z0 - R && cz < c.z1 + R) b[j * this.W + i] = 1;
+      }
       }
       const bi0 = Math.floor((c.x0 - this.x0 + 20) / this.BS), bi1 = Math.floor((c.x1 - this.x0 + 20) / this.BS);
       const bj0 = Math.floor((c.z0 - this.z0 + 20) / this.BS), bj1 = Math.floor((c.z1 - this.z0 + 20) / this.BS);
@@ -54,11 +57,19 @@ export class Nav {
     return out;
   }
   // push a circle out of every collider it overlaps (slides along walls); returns true if it touched something
-  collide(o, r) {
+  // climber (survival players): walks up stairs, stands on decks, passes under raised floors
+  collide(o, r, climber = false) {
     let hit = false;
+    const y = o.y || 0;
     for (let pass = 0; pass < 2; pass++) {
       for (const c of this.near(o.x, o.z, r + 1)) {
         if (c.off) continue;
+        if (c.y0 !== undefined && (y + 2.0 < c.y0 || y >= c.h - 0.05)) continue;   // a raised piece: below it or above it
+        if (climber && c.deck && y >= c.h - 0.55) continue;
+        if (climber && c.ramp) {   // stairs: you walk on them from the low end, not into their side
+          const r = c.rampDir & 3, t = r === 0 ? (o.z - c.z0) / (c.z1 - c.z0) : r === 1 ? (o.x - c.x0) / (c.x1 - c.x0) : r === 2 ? (c.z1 - o.z) / (c.z1 - c.z0) : (c.x1 - o.x) / (c.x1 - c.x0);
+          if (y >= Math.max(0, Math.min(1, t)) * c.h - 0.9) continue;
+        }
         const nx = Math.max(c.x0, Math.min(o.x, c.x1)), nz = Math.max(c.z0, Math.min(o.z, c.z1));
         let dx = o.x - nx, dz = o.z - nz; const d2 = dx * dx + dz * dz;
         if (d2 >= r * r) continue;

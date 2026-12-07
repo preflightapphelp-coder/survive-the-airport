@@ -139,14 +139,15 @@ export const RECIPES = [
 // ---------------------------------------------------------------- building pieces (X): footprint in world units (w along local x, d along z), hp, cost
 // block: blocks movement (collider), door: can open/close, attackable: zombies can damage it
 export const PIECES = {
-  wall: { name: 'Wall', w: 4, d: 0.6, h: 4.2, hp: 320, cost: [['wood', 3], ['nails', 2]], block: true },
-  doorway: { name: 'Doorway', w: 4, d: 0.6, h: 4.2, hp: 300, cost: [['wood', 3], ['nails', 2]], block: 'frame' },
-  door: { name: 'Door', w: 4, d: 0.6, h: 4.2, hp: 260, cost: [['wood', 4], ['nails', 2], ['scrap', 1]], block: true, door: true },
-  barricade: { name: 'Barricade', w: 4, d: 1.2, h: 2.6, hp: 260, cost: [['scrap', 3], ['wood', 1]], block: true },
-  boards: { name: 'Window boards', w: 4, d: 0.4, h: 2.2, hp: 150, cost: [['wood', 2], ['nails', 2]], block: true },
+  wall: { name: 'Wall', w: 4, d: 0.6, h: 4.2, hp: 320, cost: [['wood', 3], ['nails', 2]], block: true, stack: true },
+  doorway: { name: 'Doorway', w: 4, d: 0.6, h: 4.2, hp: 300, cost: [['wood', 3], ['nails', 2]], block: 'frame', stack: true },
+  door: { name: 'Door', w: 4, d: 0.6, h: 4.2, hp: 260, cost: [['wood', 4], ['nails', 2], ['scrap', 1]], block: true, door: true, stack: true },
+  barricade: { name: 'Barricade', w: 4, d: 1.2, h: 2.6, hp: 260, cost: [['scrap', 3], ['wood', 1]], block: true, stack: true },
+  boards: { name: 'Window boards', w: 4, d: 0.4, h: 2.2, hp: 150, cost: [['wood', 2], ['nails', 2]], block: true, stack: true },
   spikes: { name: 'Spike trap', w: 4, d: 2, h: 0.8, hp: 120, cost: [['wood', 2], ['nails', 6]], trap: true, skill: 'engineer' },
-  floor: { name: 'Floor', w: 4, d: 4, h: 0.15, hp: 400, cost: [['wood', 2]], floor: true },
-  platform: { name: 'Watch platform', w: 4, d: 4, h: 2.4, hp: 400, cost: [['wood', 6], ['nails', 4]], block: true },
+  floor: { name: 'Floor', w: 4, d: 4, h: 0.15, hp: 400, cost: [['wood', 2]], floor: true, stack: true },
+  platform: { name: 'Watch platform', w: 4, d: 4, h: 2.4, hp: 400, cost: [['wood', 6], ['nails', 4]], block: true, deck: true },
+  stairs: { name: 'Stairs', w: 2.4, d: 5, h: 2.4, hp: 220, cost: [['wood', 5], ['nails', 4]], stairs: true },
   campfire: { name: 'Campfire', w: 1.8, d: 1.8, h: 0.8, hp: 90, cost: [['wood', 3]], fire: true },
   bed: { name: 'Bed', w: 2.2, d: 4, h: 1.0, hp: 140, cost: [['cloth', 4], ['wood', 3]], bed: true },
   chest: { name: 'Storage chest', w: 2.4, d: 1.4, h: 1.4, hp: 160, cost: [['wood', 4], ['nails', 2]], chest: true, block: true },
@@ -155,7 +156,9 @@ export const PIECES = {
   generator: { name: 'Generator', w: 2.2, d: 1.6, h: 1.8, hp: 220, cost: [['scrap', 6], ['wires', 4], ['fuel', 2]], gen: true, block: true, skill: 'engineer' },
   light: { name: 'Flood light', w: 1, d: 1, h: 4.4, hp: 70, cost: [['wires', 2], ['scrap', 1], ['plastic', 1]], light: true },
 };
-export const PIECE_ORDER = ['wall', 'doorway', 'door', 'barricade', 'boards', 'spikes', 'floor', 'platform', 'campfire', 'bed', 'chest', 'collector', 'workbench', 'generator', 'light'];
+// one level up: pieces marked `stack` can stand on a deck (a watch platform or an upper floor); stairs climb to it
+export const LEVEL_H = 2.4;
+export const PIECE_ORDER = ['wall', 'doorway', 'door', 'barricade', 'boards', 'spikes', 'floor', 'platform', 'stairs', 'campfire', 'bed', 'chest', 'collector', 'workbench', 'generator', 'light'];
 
 // ---------------------------------------------------------------- skill tree (K): 4 branches x 5, unlock left to right
 export const SKILLS = {

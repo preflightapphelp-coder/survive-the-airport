@@ -266,7 +266,7 @@ export class View {
     const near = (x, z, r) => Math.abs(x - cx) < r && Math.abs(z - cz) < r, t = this.time;
     for (const s of W.structs) {
       if (!near(s.x, s.z, 220)) continue;
-      const D = PIECES[s.type], m = trs(s.x, 0, s.z, s.rot * Math.PI / 2), k = s.hp / s.maxHp;
+      const D = PIECES[s.type], m = trs(s.x, s.lv ? 2.4 : 0, s.z, s.rot * Math.PI / 2), k = s.hp / s.maxHp;
       const tint = k < 0.99 ? [0.55 + 0.45 * k, 0.5 + 0.5 * k, 0.48 + 0.52 * k] : null;
       items.push({ mesh: this.pieces[s.type], m, tint, shadow: true });
       if (D.door) { s.anim = (s.anim || 0) + ((s.open ? 1 : 0) - (s.anim || 0)) * 0.2; items.push({ mesh: this.doorLeaf, m: mul(m, trs(-1, 0, 0, -s.anim * 1.7, 0, 0)), tint, shadow: true }); items.push({ mesh: this.doorLeaf, m: mul(m, trs(1, 0, 0, Math.PI + s.anim * 1.7, 0, 0)), tint, shadow: true }); }
@@ -283,11 +283,24 @@ export class View {
     for (const f of W.fires) if (near(f.x, f.z, 200) && Math.random() < 0.9) this.fx.add('fire', f.x + (Math.random() - 0.5) * f.r * 1.3, 0.3, f.z + (Math.random() - 0.5) * f.r * 1.3, 0, 3 + Math.random() * 3, 0, 0.6);
     for (const q of W.npcs) {
       if (q.state === 'dead' || !near(q.x, q.z, 200)) continue;
-      const fake = { av: q.def.look, walkPh: q.ph || 0, moved: q.moving ? 1 : 0, hold: q.def.role === 'guard' ? null : 'fists', wkey: 'pistol', shotT: 0, reloadT: 0, sprint: false };
+      if (q.pose === 'sleep') {   // asleep in a bed: lying on the mattress, a slow breath
+        const rig = this.playerRig(q.def.look), br = Math.sin(t * 1.3 + q.x) * 0.02;
+        const base = mul(trs(q.x, 0.86 + br, q.z, q.yaw), trs(0, 0, 1.75, 0, -Math.PI / 2, 0, 0.9, 0.9, 0.9));   // head on the pillow end
+        items.push({ mesh: rig.body, m: base, shadow: true });
+        for (const sx of [0.33, -0.33]) items.push({ mesh: rig.leg, m: mul(base, trs(sx, 1.3, 0, 0, 0)), shadow: true });
+        for (const sx of [0.8, -0.8]) items.push({ mesh: rig.arm, m: mul(base, trs(sx, 2.45, 0, 0, 0.1)), shadow: true });
+        if (Math.random() < 0.01) this.fx.add('glint', q.x, 2.4, q.z, 0.2, 0.5, 0, 1.6);
+        continue;
+      }
+      // what they're doing at the base shows in their hands: stirring the fire, hammering at the bench, tending
+      const a = q.anim, beat = (k) => ((t * k + (q.ph || 0)) % 1) * 0.35;
+      const hold = q.def.role === 'guard' ? null : a === 'work' ? 'hammer' : 'fists';
+      const fake = { av: q.def.look, walkPh: q.ph || 0, moved: q.moving ? 1 : 0, hold, wkey: 'pistol', shotT: 0, reloadT: 0, sprint: false, y: q.y || 0,
+        swingT: a === 'work' ? beat(1.4) : a === 'cook' ? beat(0.6) : a === 'rummage' || a === 'tend' ? beat(0.45) : 0 };
       this.drawPlayer(items, fake, { x: q.x, z: q.z, yaw: q.yaw }, t, false);
     }
     if (S.ghost) {
-      const g = S.ghost, m = trs(g.x, 0, g.z, g.rot * Math.PI / 2), col = g.ok ? [0.3, 1, 0.45, 0.62] : [1, 0.25, 0.2, 0.62];
+      const g = S.ghost, m = trs(g.x, g.lv ? 2.4 : 0, g.z, g.rot * Math.PI / 2), col = g.ok ? [0.3, 1, 0.45, 0.62] : [1, 0.25, 0.2, 0.62];
       items.push({ mesh: this.pieces[g.type], m, over: col, shadow: false });
       if (PIECES[g.type].door) { items.push({ mesh: this.doorLeaf, m: mul(m, trs(-1, 0, 0)), over: col, shadow: false }); items.push({ mesh: this.doorLeaf, m: mul(m, trs(1, 0, 0, Math.PI)), over: col, shadow: false }); }
     }

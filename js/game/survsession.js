@@ -125,7 +125,7 @@ export class SurvSession extends Session {
       }
       case 'hot': { const [uid, i] = v; if (!it(uid) || i < 0 || i > 5) return; P.hotbar = P.hotbar.map(u => (u === uid ? null : u)); P.hotbar[i] = uid; return; }
       case 'craft': { const R = RECIPES.find(q => q.id === v[0]); if (!R) return; const s = W.recipeState(P, R); if (!s.ok) return this.deny(P, s.why); W.craft(P, R); return; }
-      case 'place': { const [type, x, z, rot] = v; if (!PIECES[type]) return; const r = W.place(P, type, +x, +z, (+rot) & 3); if (!r.ok) this.deny(P, r.why); else W.sver++; return; }
+      case 'place': { const [type, x, z, rot, lv] = v; if (!PIECES[type]) return; const r = W.place(P, type, +x, +z, (+rot) & 3, false, lv === undefined ? null : (lv ? 1 : 0)); if (!r.ok) this.deny(P, r.why); else W.sver++; return; }
       case 'learn': W.learn(P, v[0], +v[1]); return;
       case 'chest': {
         const s = st(v[0]); if (!s || !s.items || Math.hypot(s.x - P.x, s.z - P.z) > 6) return;
@@ -375,16 +375,19 @@ export class SurvSession extends Session {
     if (!moving && Math.hypot(P.vx, P.vz) < 0.15) { P.vx = 0; P.vz = 0; }
     const ox = P.x, oz = P.z;
     P.x += P.vx * dt; P.z += P.vz * dt;
-    if (!frozen && inp.pressed('Space') && P.y <= 0.001) P.vy = 10.5;
-    if (P.y > 0 || P.vy > 0) { P.vy -= GRAV * dt; P.y = Math.max(0, P.y + P.vy * dt); if (P.y === 0) P.vy = 0; }
-    if (this.authority) W.pushMovables(P, P.x - ox, P.z - oz);
-    this.nav.collide(P, PLAYER_R);
+    // the floor under you: the ground, a watch platform or upper floor (2.4 up), or somewhere on a flight of stairs
+    const floorY = W.supportAt(P.x, P.z, P.y);
+    if (!frozen && inp.pressed('Space') && P.y <= floorY + 0.001) P.vy = 10.5;
+    if (P.vy > 0 || P.y > floorY + 0.02) { P.vy -= GRAV * dt; P.y = Math.max(floorY, P.y + P.vy * dt); if (P.y === floorY) P.vy = 0; }
+    else { P.y = floorY; P.vy = 0; }
+    if (this.authority && P.y < 0.5) W.pushMovables(P, P.x - ox, P.z - oz);
+    this.nav.collide(P, PLAYER_R, true);
     for (const z of W.zombies) {
-      if (z.dead) continue;
+      if (z.dead || P.y > 1.2) continue;
       const qx = P.x - z.x, qz = P.z - z.z, d = Math.hypot(qx, qz), m = PLAYER_R + ZOMBIE_R * 0.9 * (z.scale || 1);
       if (d < m && d > 1e-4) { P.x += qx / d * (m - d) * 0.8; P.z += qz / d * (m - d) * 0.8; }
     }
-    this.nav.collide(P, PLAYER_R);
+    this.nav.collide(P, PLAYER_R, true);
     const sp = Math.hypot(P.vx, P.vz);
     P.moved = Math.min(1, sp / 6); P.walkPh += sp * dt * 0.42;
     if (this.authority && P.sprint && Math.random() < dt * 2) W.noise(P.x, P.z, 18);
@@ -479,16 +482,16 @@ export class SurvSession extends Session {
     for (let i = 0; i < 9; i++) if (inp.pressed('Digit' + (i + 1))) { B.i = i; this.hud.refresh(this); }
     if (inp.pressed('Digit0')) { B.i = 9; this.hud.refresh(this); }
     if (inp.pressed('KeyR')) { B.rot = (B.rot + 1) % 4; this.snd.click(); }
-    const type = PIECE_ORDER[B.i], g = this.ground || [P.x, 0, P.z];
+    const type = PIECE_ORDER[B.i], lv = W.levelFor(P, type), g = (lv ? this.cam.plane(this.cam.ray(this.inp.mx, this.inp.my), 2.4) : this.ground) || [P.x, 0, P.z];
     let gx = g[0], gz = g[2];
     const dx = gx - P.x, dz = gz - P.z, dl = Math.hypot(dx, dz); if (dl > 8.5) { gx = P.x + dx / dl * 8.5; gz = P.z + dz / dl * 8.5; }
     const D = PIECES[type], snap = D.w >= 4 ? 2 : 1;
     let x = Math.round(gx / snap) * snap, z = Math.round(gz / snap) * snap;
     if (D.w >= 4 && D.d < 2) { if (B.rot % 2 === 0) { x = Math.round(gx / 4) * 4 + 2; z = Math.round(gz / 4) * 4; } else { z = Math.round(gz / 4) * 4 + 2; x = Math.round(gx / 4) * 4; } }
-    const c = W.canPlace(P, type, x, z, B.rot);
-    B.g = { type, x, z, rot: B.rot, ok: c.ok, why: c.why };
+    const c = W.canPlace(P, type, x, z, B.rot, lv);
+    B.g = { type, x, z, rot: B.rot, ok: c.ok, why: c.why, lv };
     if (inp.btnHit[0] && !this.overUi) {
-      if (c.ok) { this.act('place', type, x, z, B.rot); this.snd.door(); this.view.fx.burst('dust', x, 0.5, z, 12, 4, 0.8, 4, 1); this.hud.refresh(this); }
+      if (c.ok) { this.act('place', type, x, z, B.rot, lv); this.snd.door(); this.view.fx.burst('dust', x, 0.5, z, 12, 4, 0.8, 4, 1); this.hud.refresh(this); }
       else { this.snd.denied(); this.hud.toast(c.why, 'bad'); }
     }
     if (inp.btnHit[2] || inp.pressed('Escape')) { this.setUi(null); this.build = null; this.inp.hit.delete('Escape'); this.hud.refresh(this); }
@@ -536,7 +539,7 @@ export class SurvSession extends Session {
     for (const q of W.npcs) { if (q.state === 'dead' || q.state === 'tobase') continue; const d = Math.hypot(q.x - P.x, q.z - P.z); if (d < 4) consider(d - 1, { kind: 'npc', q }); }
     for (const s of W.structs) {
       const [x0, z0, x1, z1] = W.footprint(s.type, s.x, s.z, s.rot), nx = Math.max(x0, Math.min(P.x, x1)), nz = Math.max(z0, Math.min(P.z, z1)), d = Math.hypot(P.x - nx, P.z - nz);
-      if (d > 2.6) continue;
+      if (d > 2.6 || Math.abs((s.lv ? 2.4 : 0) - (P.y || 0)) > 1.8) continue;
       const D = PIECES[s.type];
       if (D.door || D.bed || D.chest || D.fire || D.bench || D.collector || D.gen) consider(d, { kind: 'struct', s });
       else if (s.hp < s.maxHp && skillStats(P).repair) consider(d + 0.5, { kind: 'repair', s });
@@ -662,6 +665,7 @@ export class SurvSession extends Session {
       case 'missionDone': snd.perk(); hud.toast(`${e.name}: job complete!${e.pid !== me && e.by ? ' (' + e.by + ')' : ''}`, 'good'); this.save(); return;
       case 'joined': hud.toast(`${e.name} is heading to the base`, 'good'); this.save(); return;
       case 'npcDied': hud.toast(`${e.name} was killed`, 'bad'); return;
+      case 'npcWoke': hud.toast(`${e.name} wakes up — zombies near the base!`, 'bad'); return;
       case 'npcHungry': hud.toast(`${e.name} went hungry — put food and water in a base chest`, 'bad'); return;
       case 'scavenged': hud.toast(`${e.name} brought back ${e.n} things to the chest`, 'good'); return;
       case 'needBed': if (mine) hud.toast('Build a bed first: that is your base', 'bad'); return;

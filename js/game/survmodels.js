@@ -44,6 +44,10 @@ export function pieceMesh(type) {
       m.box(0, 0.4, 0, 3.6, 0.15, 0.15, WOOD2, { ry: 0.78 }); m.box(0, 1.1, 0, 3.6, 0.15, 0.15, WOOD2, { ry: -0.78 });
       for (let i = 0; i < 5; i++) m.box(0, 0.25 + i * 0.42, 1.95, 1.4, 0.1, 0.25, WOOD);   // ladder rungs
       break;
+    case 'stairs':   // rising along +z from the ground (local z -2.5) to deck height (z +2.5)
+      for (let i = 0; i < 6; i++) { const y = 0.4 * i, z = -2.5 + 0.83 * i; m.box(0, y, z + 0.41, 2.2, 0.4, 0.83, i % 2 ? WOOD : WOOD2); }
+      for (const x of [-1.15, 1.15]) { m.box(x, 0, 0, 0.14, 0.3, 5, WOOD2, { rx: -0.45 }); m.box(x, 1.3, 0.2, 0.1, 0.1, 5.2, WOOD, { rx: -0.45 }); for (const z of [-1.8, 0, 1.8]) m.box(x, 0, z, 0.1, 1.3 + (z + 2.5) * 0.48, 0.1, WOOD2); }
+      break;
     case 'campfire':
       for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; m.sph(Math.cos(a) * 0.75, 0.15, Math.sin(a) * 0.75, 0.42, 0.3, 0.36, '#7D7A74'); }
       for (let i = 0; i < 4; i++) m.box(0, 0.1, 0, 1.3, 0.2, 0.2, '#4E3420', { ry: i * 0.8 });

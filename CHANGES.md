@@ -1,0 +1,89 @@
+# Survive the Airport: "Base life" update (built on 3b)
+
+The update covers survival mode only. The cutscene (`cutscene.js`, `airliner.js`), the co-op/network code (`js/net/`,
+`net.js`, `session.js`) and Rounds mode are untouched.
+
+## 1. Survivors at the base come alive
+Each recruited survivor now has a routine instead of standing in a ring around the bed. They alternate between a
+spot that fits their role and short walks to the base's chests, campfire and other structures.
+- Paths go around walls and through doorways, and they pause at each stop. Anyone stuck for 12 s steps straight to
+  where they were going.
+- Rosa is at the campfire (a lit one first), stirring.
+- Gus is at the workbench (or the generator), hammering.
+- Dale stands up on a watch platform if you have one, scanning the area and shooting from there. If you don't, he
+  patrols the edge of the base.
+- Amara stays beside your bed.
+- Reyes keeps watch at the edge of the base, looking outward, and moves to a new point now and then.
+- Milo wanders from chest to chest.
+
+At night each survivor takes a free bed near the base, so more beds means more sleepers. The rest stay up on their
+routines. Sleepers lie on the mattress and don't do their jobs while asleep: Dale doesn't shoot, Gus doesn't repair
+and Rosa doesn't cook. A zombie within about 16 m wakes them, with a toast ("Rosa wakes up — zombies near the base!").
+They go back to bed once the danger has passed, and everyone gets up at dawn. In co-op, guests see the same routines
+and sleepers.
+
+## 2. Zombies use doorways
+- A fine 0.5-unit navigation grid now covers just your base: the area around the bed, out to the structures near it,
+  plus a margin. It is fine enough that a 2-unit doorway is a real opening, and open doors and gaps count too.
+- The grid is rebuilt only when structures change: building, a piece breaking, a door opening or closing, or a cart
+  being pushed.
+- When zombies are near the base, a small flow over that grid (refreshed every 0.4 s) leads them toward the players
+  and survivors inside. They walk around the walls and in through the opening.
+- They only attack walls and doors when there is no open route, or when they have been stuck in place for a while.
+- In testing:
+  - A room with a doorway on the far side: the zombies walked around and in without touching a wall.
+  - The same room fully sealed: they broke through the walls.
+- Cost: rebuilding the grid takes about 0.4 ms and the flow about 0.25 ms; a whole 3-day survival run averages about
+  0.12 ms per world tick.
+
+## 3. Two-level building
+- **New piece: Stairs** (5 wood, 4 nails). Place it against a watch platform and walk up with W. You can't walk into
+  the side of the stairs at the high end.
+- **Upper level:** standing on a watch platform or an upper floor, build mode places pieces on that level, and the
+  build bar says "Building up here (level 2)". Allowed up there:
+  - walls, doorways, doors, barricades and window boards, standing on a deck
+  - floors, which must join the edge of a platform or another upper floor to extend the deck
+  - everything else is ground-only, and the build bar says so
+- **Moving around up there:** you walk on platforms and upper floors and fall when you step off the edge. You can't
+  melee things below you, and zombies below can't hit you.
+- **Zombies can't climb.** They tear at the platform or stairs holding you up instead. When a platform or upper floor
+  is destroyed, whatever stood on it collapses.
+- Ground zombies and players walk under upper floors. Upper-level walls stop bullets at their height only.
+
+## 4. Saves and performance
+- **Old saves load unchanged.** Pieces without a level are on the ground. Saves now also record the level of each
+  piece and which bed is the respawn bed.
+- A build-3b save was loaded in the browser in testing: same day, same 11 structures, all 6 survivors at the base
+  going about their routines.
+- **Co-op:** structures carry their level, and survivors carry their height, pose and activity, appended at the end
+  of the existing snapshot fields.
+- **Fix:** Continue now shows on the main menu as soon as the page opens when there's a saved game. Before, it only
+  appeared after quitting a game.
+- **Performance:** draw cost is unchanged. Base survivors add about 0.06 ms per tick, and the base grid only runs
+  while a base exists and zombies are near it.
+
+## Files
+- **New:** `js/game/basenav.js`, the fine grid over the base (zombie flow, survivor paths).
+- **Changed (survival only):**
+  - `survival.js`: base life, zombie routing, levels, stairs, collapse, saves
+  - `items.js`: stairs, `stack`/`deck` flags
+  - `survmodels.js`: stairs model
+  - `view.js`: raised pieces, sleeping and working survivors
+  - `survhud.js`: level note on the build bar
+  - `survsession.js`: standing on decks and stairs, placing on the upper level, the wake-up toast
+  - `main.js`: the Continue fix
+- **Shared, gated** so nothing changes for Rounds:
+  - `nav.js`: colliders marked as raised, deck or stairs; Rounds has none
+  - `world.js`: a bullet ray respects a raised piece's bottom height (`y0`), which only survival pieces have
+
+## Tested
+- **Node simulations:**
+  - Survivor routines (time at their role spots, Dale on the platform), night beds, waking and going back to sleep.
+  - Doorway routing vs a sealed room.
+  - Climbing stairs, building up top, upper floors, walking off the edge, collapse, save/load.
+  - The earlier survival, job and 3-day simulations.
+- **In the browser:**
+  - The old save via Continue, base life and climbing stairs with W, the level-2 build bar and night sleepers.
+  - The full survival suite, survival co-op (two windows) and the cutscene hand-off.
+  - Rounds solo, Rounds co-op and the long Rounds simulation all still pass.
+  - No console errors.
