@@ -123,6 +123,14 @@ void main(){
   if(uRound>1.5){ if(r>0.5) discard; float a = 1.0 - r*2.0; o = vec4(uCol.rgb, uCol.a * a * a); return; }
   if(uRound>0.5 && r>0.5) discard; o = uCol; }`;
 
+// a logarithmic-depth copy of a program: the vertex shader passes 1 + w, the fragment shader writes its log as depth
+function logify(vs, fs) {
+  const head = (src, decl) => src.replace('#version 300 es\n', '#version 300 es\n' + decl + '\n');
+  const v = head(vs, 'out highp float vLogW;'), k = v.lastIndexOf('}');
+  const V = v.slice(0, k) + ' vLogW = 1.0 + gl_Position.w; ' + v.slice(k);
+  const F = head(fs, 'in highp float vLogW; uniform highp float uLogC;').replace('void main(){', 'void main(){ gl_FragDepth = log2(vLogW) * uLogC; ');
+  return [V, F];
+}
 function compile(gl, vs, fs) {
   const mk = (type, src) => {
     const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
@@ -150,6 +158,12 @@ export class Renderer {
     this.sky = compile(gl, SKY_VS, SKY_FS);
     this.part = compile(gl, PART_VS, PART_FS);
     this.texp = compile(gl, TEX_VS, TEX_FS);
+    // build 3c: logarithmic-depth variants, used only by the opening cutscene (F.logDepth). Depth precision is then
+    // about the same relative to distance from 0.05 to 6000 units, so nothing in the shot z-fights. The game keeps
+    // the plain programs (and their early depth test).
+    this.mainL = compile(gl, ...logify(MAIN_VS, MAIN_FS));
+    this.partL = compile(gl, ...logify(PART_VS, PART_FS));
+    this.texpL = compile(gl, ...logify(TEX_VS, TEX_FS));
     this.texVao = gl.createVertexArray(); this.texBufs = [gl.createBuffer(), gl.createBuffer(), gl.createBuffer()]; this.texCount = 0;
     this.tex = gl.createTexture();
     this.skyVao = gl.createVertexArray();
@@ -237,6 +251,8 @@ export class Renderer {
     const gl = this.gl;
     this.stats.draws = 0;
     gl.disable(gl.CULL_FACE);
+    const LOG = !!F.logDepth, logC = LOG ? 1 / Math.log2((F.logFar || 6000) + 1) : 0;
+    const MAINP = LOG ? this.mainL : this.main, PARTP = LOG ? this.partL : this.part, TEXP = LOG ? this.texpL : this.texp;
     // --- shadow pass
     const useShadow = this.shadowsEnabled && F.shadowOn;
     if (useShadow) {
@@ -246,6 +262,7 @@ export class Renderer {
       gl.clear(gl.DEPTH_BUFFER_BIT);
       gl.useProgram(this.depth.p);
       gl.uniformMatrix4fv(this.depth.u.uLightVP, false, F.lightVP);
+      if (F.shadowSlope) { gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(F.shadowSlope, F.shadowSlope * 2); }   // cutscene: slope-scaled bias, no acne on grazing dusk light
       for (const it of F.items) {
         if (it.shadow === false || it.xray || !it.mesh || !it.mesh.count) continue;
         gl.uniformMatrix4fv(this.depth.u.uModel, false, it.m);
@@ -253,6 +270,7 @@ export class Renderer {
         gl.drawArrays(gl.TRIANGLES, 0, it.mesh.count);
         this.stats.draws++;
       }
+      if (F.shadowSlope) gl.disable(gl.POLYGON_OFFSET_FILL);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     }
     // --- main pass
@@ -266,8 +284,9 @@ export class Renderer {
     gl.bindVertexArray(this.skyVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.enable(gl.DEPTH_TEST);
-    const P = this.main;
+    const P = MAINP;
     gl.useProgram(P.p);
+    if (LOG) gl.uniform1f(P.u.uLogC, logC);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.shadowTex);
     gl.uniform1i(P.u.uShadow, 0);
     gl.uniformMatrix4fv(P.u.uVP, false, F.vp);
@@ -341,8 +360,9 @@ export class Renderer {
     }
     // signs
     if (this.texCount) {
-      const T = this.texp;
+      const T = TEXP;
       gl.useProgram(T.p);
+      if (LOG) gl.uniform1f(T.u.uLogC, logC);
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.tex); gl.uniform1i(T.u.uTex, 1);
       gl.uniformMatrix4fv(T.u.uVP, false, F.vp);
       gl.uniform3fv(T.u.uSunDir, F.sunDir); gl.uniform3fv(T.u.uSunCol, F.sunCol); gl.uniform3fv(T.u.uSkyAmb, F.skyAmb);
@@ -354,15 +374,17 @@ export class Renderer {
     // particles
     if (F.particles) {
       gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
-      gl.useProgram(this.part.p);
-      gl.uniformMatrix4fv(this.part.u.uVP, false, F.vp);
+      const PT = PARTP;
+      gl.useProgram(PT.p);
+      if (LOG) gl.uniform1f(PT.u.uLogC, logC);
+      gl.uniformMatrix4fv(PT.u.uVP, false, F.vp);
       gl.bindVertexArray(this.partVao);
       for (const pt of F.particles) {
         gl.bindBuffer(gl.ARRAY_BUFFER, this.partBuf);
         gl.bufferData(gl.ARRAY_BUFFER, pt.data, gl.DYNAMIC_DRAW);
-        gl.uniform4fv(this.part.u.uCol, pt.color);
-        gl.uniform1f(this.part.u.uSize, (pt.size || 2) * (this.dpr || 1));
-        gl.uniform1f(this.part.u.uRound, pt.mode === 'glow' ? 2 : pt.mode === 'points' ? 1 : 0);
+        gl.uniform4fv(PT.u.uCol, pt.color);
+        gl.uniform1f(PT.u.uSize, (pt.size || 2) * (this.dpr || 1));
+        gl.uniform1f(PT.u.uRound, pt.mode === 'glow' ? 2 : pt.mode === 'points' ? 1 : 0);
         if (pt.mode === 'glow') gl.blendFunc(gl.SRC_ALPHA, gl.ONE); else gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
         gl.drawArrays(pt.mode === 'lines' ? gl.LINES : gl.POINTS, 0, pt.data.length / 3);
       }

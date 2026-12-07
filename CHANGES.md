@@ -1,3 +1,85 @@
+# Survive the Airport: build 3c (intro cutscene fixes + model gallery), built on "Base life"
+
+Only the opening cutscene changed, plus a new standalone model gallery page. Survival, base life, co-op and the
+network code, Rounds and the save format are untouched: every change to a shared file only takes effect while the
+cutscene is playing.
+
+## 1. No more flicker (z-fighting)
+- **Logarithmic depth buffer in the cutscene.** Depth precision is now about the same at every distance, from your
+  hands (near plane 0.06) out to the fog. The game itself keeps the normal depth buffer.
+- **Ground paint layers.** 15 places where two pieces of paint at the same height overlapped (taxiway, markings,
+  paving patches) are now lifted 4 mm apart, one layer each. This uses a copy of the ground that only the cutscene
+  draws.
+- **Shadows.** A slope-scaled polygon offset on the shadow pass removes shadow acne in the low dusk light.
+- **Cabin.**
+  - The seat backrest, headrest, screen and tray table now share one tilted frame, so they no longer overlap at the
+    tops.
+  - The aisle carpet runner is lifted clear of the floor.
+  - The fire-axe panel, frame and placard sit 2.5 cm apart.
+  - The galley placards and the lavatory "vacant" sign are moved off the surfaces behind them.
+  - The door frames fit inside the hull. They used to poke out through the skin, and one had a negative-height box
+    that fought with the lintel.
+  - Passengers no longer wear hi-vis vests: the vest's sides were flush with their trousers.
+- **Checked shot by shot.** Every shot (cruise, approach, touchdown, taxi, marshal, boarding, axe, slide, ending) was
+  re-rendered and checked.
+
+## 2. Marshaller shot
+- **Moved where you can see him.** The marshal now stands aft of the wing; the wing used to hide him. He wears a vivid
+  hi-vis vest with reflective bands and waves brighter, glowing wands, under a work light.
+- **Camera.** While you watch him, your head locks onto him and the view narrows to a close-up through the window.
+- **The attackers' routes.** The zombies no longer run through the fence. Two come through the gap in the apron
+  fence and one crosses the open apron. Their routes come from the game's navigation grid, and a test checks every leg
+  against walls and fences.
+
+## 3. Boarding
+- **Everyone stays in their seat.** Passengers twist away and throw their hands up; the rows the zombies reach cower
+  with their arms over their heads.
+- **Clear view of the swarm.** You stand on tiptoe in the aisle and look down the cabin toward the front door through
+  a slightly tighter lens. Twelve zombies pour in and come down both aisles.
+- **They still stop short of you.** A drink cart is jammed in each aisle, about 11 m in front of your row.
+
+## 4. Extended ending (about 4.5 s longer)
+- **Looking back.** At the foot of the slide you get up, step back and turn to look up at the rear door.
+- **The flight attendant.** She is standing in the doorway, waving you on, when two zombies come up behind her and
+  grab her. She reaches out toward you and is pulled back into the dark cabin, then a third zombie steps into the
+  doorway. The scene is dramatic but not gory.
+- **Back to the game.** You turn and run, and the game takes over exactly as before, with the same hand-off and
+  start position.
+- **Doorway on the outside.** For this shot only, the cutscene's fuselage skin has the open rear doorway cut out of it.
+  The parked plane in the game is unchanged.
+
+## 5. Model gallery: `gallery.html` (main menu → Models)
+- **What it shows.** Every 3D model in the game, one at a time, on a plain light background with soft studio light,
+  a shadow and a slowly orbiting camera. There are 126 models:
+  - all planes, including the story airliner
+  - vehicles, cars and the catering truck
+  - the map's buildings and every building type
+  - airport props
+  - all buildable pieces
+  - the survivors and avatars
+  - all zombie looks
+  - weapons, melee tools, throwables and bags
+- **Browsing.**
+  - The model's name is shown as a label.
+  - Previous and Next buttons (or the arrow keys) step through the models.
+  - The list on the left names every model; click one to jump to it.
+  - `gallery.html?i=N` opens model N; the address updates as you browse.
+- **No effect on the game.** The page only reads the game's model builders. Props that are built straight into the
+  map are copied out of it where they stand.
+
+## Files
+- **Changed:**
+  - `js/game/cutscene.js`
+  - `js/game/airliner.js` (cabin, plus the cutscene-only skin)
+  - `js/engine/renderer.js` (log-depth program variants, used only when asked)
+  - `js/game/view.js` (three cutscene-only options)
+  - `index.html` (the Models button)
+- **New:**
+  - `gallery.html`
+  - `js/gallery.js`
+
+---
+
 # Survive the Airport: "Base life" update (built on 3b)
 
 The update covers survival mode only. The cutscene (`cutscene.js`, `airliner.js`), the co-op/network code (`js/net/`,

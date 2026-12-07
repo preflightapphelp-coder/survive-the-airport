@@ -137,26 +137,51 @@ function buildWing(rest, parts, sd) {
     HIGHLIFT['spoil' + key] = { hinge: hingeOf(a, b, wingPt(sd, 0.4, 0.71, 1), false), ang: 0.8, move: [0, 0.02, 0] }; }
 }
 
+// 3c: the fuselage skin (same 28 sides and smooth normals as the plain cylinder) with the rear door's opening left out
+const DOOR_H = 3.9;   // 3c: the doorway's clear height above the floor (the hull's curve allows no more at the cabin wall)
+function skinCut(mb, col) {
+  const { R, FY, FLOOR } = AIR, D = AIR.rearDoor, seg = 28, zs = [-21, D.z0, D.z1, 19], C = hex(col), TAU = Math.PI * 2;
+  const put = (a, z) => { const c = Math.cos(a), s = Math.sin(a); mb.p.push(c * R, FY + s * R, z); mb.n.push(c, s, 0); mb.c.push(C[0], C[1], C[2]); mb.e.push(0); };
+  const quadA = (a0, a1, za, zb) => { put(a0, za); put(a1, za); put(a1, zb); put(a0, za); put(a1, zb); put(a0, zb); };
+  // the hole, as an angle range on the door's side (side -1: angles around PI), from the sill up to DOOR_H
+  const eT = Math.asin((FLOOR + DOOR_H - FY) / R), eB = Math.asin((FLOOR - FY) / R);
+  const h0 = D.side < 0 ? Math.PI - eT : TAU + eB, h1 = D.side < 0 ? Math.PI - eB : TAU + eT;   // (side +1 written for completeness)
+  for (let k = 0; k < 3; k++) for (let i = 0; i < seg; i++) {
+    const a0 = i / seg * TAU, a1 = (i + 1) / seg * TAU, za = zs[k], zb = zs[k + 1];
+    if (k !== 1 || a1 <= h0 || a0 >= h1) { quadA(a0, a1, za, zb); continue; }
+    if (a0 < h0) quadA(a0, h0, za, zb);   // keep what lies outside the doorway
+    if (a1 > h1) quadA(h1, a1, za, zb);
+  }
+}
+
 export function buildAirliner() {
   const { R, FY, FLOOR, CEIL, WALL } = AIR, W = LIVERY.body;
-  const shell = new MB(), rest = new MB(), cabin = new MB(), doorF = new MB(), doorR = new MB(), slide = new MB();
+  const shellPlain = new MB(), shellCut = new MB(), rest = new MB(), cabin = new MB(), doorF = new MB(), doorR = new MB(), slide = new MB();
   const parts = { flapL: new MB(), flapR: new MB(), slatL: new MB(), slatR: new MB(), spoilL: new MB(), spoilR: new MB(), strobe: new MB() };
   // ---------------- shell
-  shell.cyl(0, FY, -1, R * 2, 40, W, { axis: 'z', seg: 28 });
+  // 3c: built twice: the plain skin (the game's parked plane, unchanged) and, for the cutscene only, the same skin
+  // with the open rear door cut out of it, so you can see the doorway (and who is in it) from the foot of the slide
+  for (const [shell, cut] of [[shellPlain, false], [shellCut, true]]) {
+  if (cut) skinCut(shell, W); else shell.cyl(0, FY, -1, R * 2, 40, W, { axis: 'z', seg: 28 });
   shell.sph(0, FY - 0.2, 18.6, R * 2, R * 1.92, 15, W);
   shell.cyl(0, FY + 0.5, -27, R * 1.94, 12, W, { axis: 'z', top: 0.22, ry: Math.PI, seg: 28 });
   for (const sx of [-1, 1]) {
     shell.box(sx * 1.5, FY + 1.85, 23.6, 1.7, 0.75, 1.5, LIVERY.glass, { ry: sx * 0.5, rx: -0.4, emi: 0.25 });   // cockpit windows
     const x = sx * (R + 0.02);
     for (const z of AIR.rows) for (const dz of [0, 1.3]) shell.box(x, FY - 0.3, z + dz, 0.12, 1.1, 0.86, LIVERY.glass, { emi: 0.45 });
-    shell.box(sx * R * 1.012, FY - 1.55, -1, 0.06, 0.48, 42, LIVERY.blue);                                         // cheatline
-    shell.box(sx * R * 1.016, FY - 1.12, -1, 0.05, 0.14, 42, LIVERY.gold);
+    const D = AIR.rearDoor, runs = cut && sx === D.side ? [[-22, D.z0 - 0.05], [D.z1 + 0.05, 20]] : [[-22, 20]];
+    for (const [a, b] of runs) {
+      shell.box(sx * R * 1.012, FY - 1.55, (a + b) / 2, 0.06, 0.48, b - a, LIVERY.blue);                          // cheatline
+      shell.box(sx * R * 1.016, FY - 1.12, (a + b) / 2, 0.05, 0.14, b - a, LIVERY.gold);
+    }
     for (const zc of [15.4, -17.5]) {   // door outlines both sides
+      if (cut) continue;   // 3c: the cutscene skin has a real doorway instead (these posts stand off the hull)
       shell.box(x * 1.004, FLOOR + 2.3, zc - 1.25, 0.07, 4.6, 0.1, '#B5B8BE'); shell.box(x * 1.004, FLOOR + 2.3, zc + 1.25, 0.07, 4.6, 0.1, '#B5B8BE');
     }
   }
   shell.box(0, FY - R * 0.97, -1, R * 1.1, 0.3, 38, '#C8CBD1');   // belly
   shell.box(0, FY - R * 0.9, -2.5, 9.0, 1.1, 13, '#D6D8DC');       // wing-to-body fairing
+  }
   // ---------------- rest: wings, engines, tail, gear, lights
   for (const sd of [-1, 1]) {
     buildWing(rest, parts, sd);
@@ -191,7 +216,7 @@ export function buildAirliner() {
   const e = (k = 0.32) => ({ emi: k });
   const zF = 17.4, zB = -19.9, zM = (zF + zB) / 2, LEN = zF - zB;
   cabin.box(0, FLOOR - 0.3, zM, WALL * 2 + 0.3, 0.3, LEN, carpet);
-  for (const ax of AIR.aisles) cabin.box(ax, FLOOR + 0.004, zM, 1.3, 0.02, LEN - 0.6, '#46526E');
+  for (const ax of AIR.aisles) cabin.box(ax, FLOOR + 0.012, zM, 1.3, 0.03, LEN - 0.6, '#46526E');   // 3c: a clear 1 cm above the carpet
   for (let z = zB + 0.8; z < zF - 0.5; z += 1.5) for (const ax of AIR.aisles) for (const dx of [-0.66, 0.66]) cabin.box(ax + dx, FLOOR, z, 0.12, 0.06, 0.3, '#C8FFD8', { emi: 1.3 });   // floor path lights
   // ceiling and coves: flat centre, sloped sides meeting the walls (all inside the skin)
   const yWallTop = FY + 2.0, ceilHalf = 3.4;
@@ -221,9 +246,11 @@ export function buildAirliner() {
       }
       cabin.box(x, wy0, (s + b) / 2, 0.16, wy1 - wy0, b - s, wallC, e());
     }
-    cabin.box(x - sx * 0.1, FLOOR, door.z0 - 0.1, 0.2, 4.6, 0.2, '#9AA0A6'); cabin.box(x - sx * 0.1, FLOOR, door.z1 + 0.1, 0.2, 4.6, 0.2, '#9AA0A6');
-    cabin.box(x - sx * 0.1, FLOOR + 4.6, (door.z0 + door.z1) / 2, 0.2, 0.2, door.z1 - door.z0 + 0.4, '#9AA0A6');
-    cabin.box(x - sx * 0.1, FLOOR + 4.8, (door.z0 + door.z1) / 2, 0.2, yWallTop - FLOOR - 4.8, door.z1 - door.z0, wallC, e());
+    // 3c: the door frame stands just inboard of the wall and is only as tall as the hull allows (DOOR_H), so it no longer
+    // pokes out through the skin; the old wall-above-the-door box had a negative height and fought with the lintel
+    const fx = sx * (WALL - 0.1);
+    cabin.box(fx, FLOOR, door.z0 - 0.1, 0.2, DOOR_H, 0.2, '#9AA0A6'); cabin.box(fx, FLOOR, door.z1 + 0.1, 0.2, DOOR_H, 0.2, '#9AA0A6');
+    cabin.box(fx, FLOOR + DOOR_H, (door.z0 + door.z1) / 2, 0.2, 0.12, door.z1 - door.z0 + 0.4, '#9AA0A6');
     // overhead bins over the window pairs
     cabin.box(sx * 3.55, CEIL - 1.35, zM - 0.6, 2.0, 1.15, LEN - 6, binC, e(0.16));
     cabin.box(sx * 2.52, CEIL - 1.4, zM - 0.6, 0.08, 1.1, LEN - 6, '#D8D5CD');
@@ -238,26 +265,30 @@ export function buildAirliner() {
   cabin.box(0, FLOOR, zF - 0.15, 1.6, 4.6, 0.1, '#5A6068'); cabin.box(0.5, FLOOR + 2.2, zF - 0.22, 0.2, 0.2, 0.06, '#C9A54A');
   cabin.box(-3.0, FLOOR, zF - 0.5, 2.2, 2.4, 0.8, '#B9BEC4'); cabin.box(-3.0, FLOOR + 2.4, zF - 0.5, 2.3, 0.08, 0.9, '#8A8F96');
   cabin.box(0, FLOOR, zB, WALL * 2 + 0.3, CEIL - FLOOR, 0.25, '#D8D4CA', e());
-  for (const x of [0.6, 1.5, 2.4]) { cabin.box(x, FLOOR, zB + 0.55, 0.85, 2.5, 0.9, '#9AA0A6'); cabin.box(x, FLOOR + 2.0, zB + 1.01, 0.6, 0.12, 0.02, '#C9A54A'); }
+  for (const x of [0.6, 1.5, 2.4]) { cabin.box(x, FLOOR, zB + 0.55, 0.85, 2.5, 0.9, '#9AA0A6'); cabin.box(x, FLOOR + 2.0, zB + 1.02, 0.6, 0.12, 0.05, '#C9A54A'); }
   cabin.box(0.6 + 0.9, FLOOR + 2.5, zB + 0.45, 2.8, 0.08, 0.8, '#8A8F96');   // galley counter
   cabin.box(3.6, FLOOR, -18.0, 2.0, CEIL - FLOOR - 0.4, 3.2, '#D8D4CA', e()); cabin.box(2.58, FLOOR, -18.0, 0.04, 4.3, 1.3, '#B9BEC4');
-  cabin.box(2.57, FLOOR + 3.6, -18.0, 0.04, 0.3, 0.6, '#3A8C4A', { emi: 0.9 });   // "vacant"
+  cabin.box(2.54, FLOOR + 3.6, -18.0, 0.04, 0.3, 0.6, '#3A8C4A', { emi: 0.9 });   // "vacant"
   cabin.box(-2.6, CEIL - 1.0, zB + 0.14, 1.3, 0.42, 0.06, '#2DE36A', { emi: 1.3 });   // EXIT sign over the rear right door
   cabin.box(2.6, CEIL - 1.0, zF - 0.14, 1.3, 0.42, 0.06, '#2DE36A', { emi: 1.3 });
   // the fire-axe mount: a red-framed panel with a "FIRE AXE" placard and clips (the axe itself is drawn by the cutscene)
   { const [mx, my, mz] = AIR.axeMount, y0 = FLOOR + 2.2 + my, zf = zB + 0.13;
-    cabin.box(mx, y0, zf + 0.02, 1.0, 2.2, 0.05, '#E9E4DA'); cabin.box(mx, y0, zf + 0.03, 1.08, 0.08, 0.05, '#C23B2E'); cabin.box(mx, y0 + 2.12, zf + 0.03, 1.08, 0.08, 0.05, '#C23B2E');
-    cabin.box(mx - 0.52, y0, zf + 0.03, 0.08, 2.2, 0.05, '#C23B2E'); cabin.box(mx + 0.52, y0, zf + 0.03, 0.08, 2.2, 0.05, '#C23B2E');
-    cabin.box(mx, y0 + 2.25, zf + 0.03, 0.9, 0.26, 0.04, '#C23B2E', { emi: 0.5 });
+    // 3c: layers stepped 2.5 cm apart (wall, panel, frame, placard) and no shared top/bottom faces
+    cabin.box(mx, y0, zf + 0.02, 1.0, 2.2, 0.05, '#E9E4DA'); cabin.box(mx, y0 - 0.02, zf + 0.045, 1.1, 0.1, 0.1, '#C23B2E'); cabin.box(mx, y0 + 2.12, zf + 0.045, 1.1, 0.12, 0.1, '#C23B2E');
+    cabin.box(mx - 0.52, y0 + 0.06, zf + 0.045, 0.08, 2.08, 0.1, '#C23B2E'); cabin.box(mx + 0.52, y0 + 0.06, zf + 0.045, 0.08, 2.08, 0.1, '#C23B2E');
+    cabin.box(mx, y0 + 2.3, zf + 0.04, 0.9, 0.26, 0.06, '#C23B2E', { emi: 0.5 });
     for (const dy of [0.45, 1.55]) cabin.box(mx, y0 + dy, zf + 0.1, 0.28, 0.1, 0.14, '#5A5E66'); }
   // seats (2-2-2), roomier pitch
   for (const z of AIR.rows) for (const x of AIR.seatX) {
     cabin.box(x, FLOOR, z, 0.9, 0.85, 0.85, dark);
     cabin.box(x, FLOOR + 0.85, z, 0.98, 0.38, 1.05, seatC, { emi: 0.12 });
-    cabin.box(x, FLOOR + 1.05, z - 0.58, 0.98, 1.6, 0.3, seatC, { rx: -0.12, emi: 0.12 });
-    cabin.box(x, FLOOR + 2.32, z - 0.5, 0.94, 0.34, 0.36, seatHi, { rx: -0.12 });
-    cabin.box(x, FLOOR + 1.7, z - 0.78, 0.5, 0.34, 0.05, '#1E2A40', { emi: 0.6, rx: -0.12 });   // seatback screen
-    cabin.box(x, FLOOR + 1.2, z - 0.74, 0.76, 0.5, 0.03, '#26324A', { rx: -0.12 });            // tray table
+    // 3c: the backrest, headrest, screen and tray share one tilted frame, so their faces stay parallel and a fixed gap apart
+    cabin.setBase(trs(x, FLOOR + 1.05, z - 0.58, 0, -0.12));
+    cabin.box(0, 0, 0, 0.98, 1.6, 0.3, seatC, { emi: 0.12 });
+    cabin.box(0, 1.3, 0.06, 0.94, 0.42, 0.36, seatHi);                       // headrest: proud of the backrest on every side
+    cabin.box(0, 0.7, -0.17, 0.5, 0.32, 0.06, '#1E2A40', { emi: 0.6 });     // seatback screen, 5 cm proud
+    cabin.box(0, 0.12, -0.165, 0.76, 0.5, 0.06, '#26324A');                  // tray table, 4.5 cm proud
+    cabin.setBase(null);
     for (const ax of [-0.52, 0.52]) cabin.box(x + ax, FLOOR + 1.2, z + 0.05, 0.08, 0.12, 0.9, '#5A6068');
   }
   // ---------------- doors (panel flush with the skin)
@@ -275,7 +306,7 @@ export function buildAirliner() {
   for (let k = 1; k < 7; k++) slide.box(-L / 2 + k * L / 7, 0.0, 0, 0.12, 0.05, 2.7, '#D9A21C');
   slide.cyl(-L / 2 - 0.2, 0.0, 0, 1.15, 3.0, '#F5B81E', { axis: 'z', seg: 10 });
   AIR.slide = { L, ang, x0: sx0, z: ez, cx: (sx0 + ex) / 2, cy: FLOOR / 2 };
-  return { shell, rest, cabin, doorF, doorR, slide, ...parts };
+  return { shell: shellPlain, shellCut, rest, cabin, doorF, doorR, slide, ...parts };
 }
 
 // world AABBs for the parked airliner (yaw a multiple of 90°): [x0,z0,x1,z1,h,shoot]

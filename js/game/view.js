@@ -321,7 +321,7 @@ export class View {
   planeItems(items, o = {}) {
     const P = this.M.myPlane; if (!P) return;
     const st = o.state || P.state, base = o.m || trs(P.x, 0, P.z, P.yaw), A = this.air;
-    if (!o.inside) items.push({ mesh: A.shell, m: base });
+    if (!o.inside) items.push({ mesh: o.cabin && A.shellCut ? A.shellCut : A.shell, m: base });   // 3c: the cutscene's skin has the rear doorway cut out
     items.push({ mesh: A.rest, m: base });
     // high-lift surfaces (slats and flaps out on approach, spoilers up on touchdown) and the wing-tip strobes
     for (const [k, v] of [['slat', o.slats || 0], ['flap', o.flaps || 0], ['spoil', o.spoil || 0]]) for (const sd of ['L', 'R']) {
@@ -360,6 +360,7 @@ export class View {
       if (c.part === 'hi' && inB && inB.id === c.cut) continue;
       const dx = Math.max(c.x0 - cx, 0, cx - c.x1), dz = Math.max(c.z0 - cz, 0, cz - c.z1), d = Math.hypot(dx, dz);
       if (d > cullR) continue;
+      if (opts.ground && c.key === 'ground') { items.push({ mesh: opts.ground, m: c.m, shadow: true, blanket: false }); continue; }   // the cutscene's layered copy
       items.push({ mesh: c.mesh, m: c.m, shadow: c.shadow !== false && (opts.menu || d < shR), blanket: false });
     }
     if (world.mode === 'survival' && opts.surv) this.survItems(items, world, opts.surv, cx, cz);
@@ -425,6 +426,7 @@ export class View {
     };
     if (opts.light) Object.assign(F, opts.light);
     if (opts.lamps) { F.lamps = opts.lamps.data; F.lampK = opts.lamps.k; }
+    if (opts.logDepth) { F.logDepth = true; F.logFar = opts.logFar; F.shadowSlope = opts.shadowSlope || 0; }   // cutscene only
     if (opts.shadowExt) F.lightVP = snapShadow(mul(ortho(-opts.shadowExt, opts.shadowExt, -opts.shadowExt, opts.shadowExt, 100, 1100), L), R.shadowSize || 2048);
     R.render(F);
   }
