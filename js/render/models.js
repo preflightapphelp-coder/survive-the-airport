@@ -1,6 +1,7 @@
 // Cozy toy-like models built from primitives. Local space: ground y=0, forward = +z.
 import { MB, hex, shade, mix } from '../engine/mesh.js';
 import { trs, mul } from '../engine/math.js';
+import { planeInto } from './planes.js';
 import { cleanAv, SKIN, HAIRCOL, SHIRT, PANTS, HAIRS, HATS, hatColor } from './avatar.js';
 // Meadowfield Zombies: only the footprint data the reused building models need (the airport builder tables are gone)
 const BUILD = { shack: { tier: 1, w: 16, d: 11 }, regional: { tier: 2, gates: 2, gateSize: 2, w: 34, d: 16 }, commuter: { tier: 3, gates: 3, gateSize: 3, w: 62, d: 20 }, mainline: { tier: 4, gates: 4, gateSize: 3, w: 86, d: 24 }, hub: { tier: 5, gates: 4, gateSize: 4, w: 120, d: 28 } };
@@ -770,163 +771,14 @@ export function bannerMesh() {
   m.box(0, 0.05, -4.6 - 6 * 2.1 + 0.05, 0.14, 1.6, 0.25, '#E2564A');
   return m;
 }
+// build 3d: every plane is built by js/render/planes.js (smooth fuselages, airfoil wings and tails, nacelles, gear, livery)
+const PLANES = new Map();   // built once per type and colour (callers copy it into their own meshes)
 export function planeMesh(cls, accent = PAL.blue) {
-  const m = new MB();
-  const W = '#F8F8F5', win = '#2E4562';
-  if (cls === 'ga') { gaInto(m, accent); return m; }
-  if (cls === 'biz') { bizInto(m, accent); return m; }   // update 25
-  if (cls === 'cargoR') { cargoProp(m, accent); return m; }   // update 26: FreightLine freighters
-  if (cls === 'cargoJ') return bigPlane(m, 'jet', accent, true);
-  return bigPlane(m, cls, accent);
+  const k = cls + accent; if (!PLANES.has(k)) PLANES.set(k, planeInto(new MB(), cls, accent));
+  return PLANES.get(k);
 }
-// the GA trainer (Cessna-style); update 25: shared with the Flight School's tied-down trainers
-function gaInto(m, accent = PAL.blue) {
-  const W = '#F8F8F5', win = '#2E4562';
-  {
-    m.box(0, 0.75, 0.4, 1.5, 1.45, 3.4, W);
-    m.sph(0, 1.45, 0.3, 1.5, 1.55, 3.2, W);
-    m.box(0, 0.85, 2.3, 1.2, 1.0, 1.2, W);
-    m.cyl(0, 1.35, 3.0, 0.75, 0.5, '#D9D9D4', { axis: 'z', seg: 10 });
-    m.cone(0, 1.35, 3.35, 0.5, 0.45, accent, { rx: Math.PI / 2, seg: 8 });
-    m.box(0, 0.3, 3.32, 0.22, 2.1, 0.08, '#4A4F57');
-    m.cyl(0, 1.45, -2.4, 1.2, 3.6, W, { axis: 'z', top: 0.35, ry: Math.PI, seg: 10 });
-    m.box(0, 1.3, 1.0, 1.52, 0.6, 1.6, win, { emi: 0.15 });
-    m.box(0, 1.0, -0.2, 1.53, 0.18, 3.6, accent);
-    m.box(0, 1.22, -2.6, 1.0, 0.1, 1.6, shade(accent, 0.8));   // MFZ: tail stripe
-    for (const x of [-0.77, 0.77]) { m.box(x, 0.95, 0.6, 0.04, 1.0, 0.06, '#B5B8BE'); m.box(x, 0.95, 1.6, 0.04, 1.0, 0.06, '#B5B8BE'); }
-    for (const x of [-1.1, 1.1]) m.sph(x, 0.32, 0.2, 0.5, 0.55, 1.1, accent, { lo: true });   // wheel pants
-    m.box(0, 2.1, -0.6, 0.06, 0.6, 0.06, '#4A4F57');
-    m.box(0, 2.25, 0.5, 10.8, 0.22, 1.55, W);
-    m.box(5.1, 2.22, 0.5, 0.7, 0.26, 1.58, accent); m.box(-5.1, 2.22, 0.5, 0.7, 0.26, 1.58, accent);
-    m.box(1.6, 0.9, 0.5, 0.12, 1.4, 0.12, '#CCC', { rz: -0.9 }); m.box(-1.6, 0.9, 0.5, 0.12, 1.4, 0.12, '#CCC', { rz: 0.9 });
-    m.box(0, 1.55, -4.0, 3.8, 0.14, 1.0, W);
-    m.box(0, 1.6, -4.1, 0.14, 1.9, 1.2, W, { rx: -0.25 });
-    m.box(0, 2.6, -4.3, 0.16, 0.6, 0.9, accent, { rx: -0.25 });
-    for (const x of [-1.1, 1.1]) m.cyl(x, 0.3, 0.2, 0.6, 0.25, PAL.tire, { axis: 'x', seg: 8 });
-    m.cyl(0, 0.3, 2.4, 0.5, 0.2, PAL.tire, { axis: 'x', seg: 8 });
-    m.sph(5.45, 2.25, 0.4, 0.25, 0.25, 0.25, '#2DE36A', { emi: 1.5, lo: true });
-    m.sph(-5.45, 2.25, 0.4, 0.25, 0.25, 0.25, '#FF3B3B', { emi: 1.5, lo: true });
-  }
-}
-// update 25: a sleek light business jet: low swept wings with winglets, two rear-mounted engines, a T-tail, oval cabin windows
-function bizInto(m, accent) {
-  const W = '#FBFBF8', win = '#26394F', fy = 1.75;
-  m.cyl(0, fy, 0.2, 2.0, 9.0, W, { axis: 'z', seg: 14 });
-  m.sph(0, fy - 0.05, 4.7, 2.0, 1.85, 3.4, W);
-  m.box(0, fy + 0.25, 5.25, 1.3, 0.32, 0.75, win, { emi: 0.15, rx: -0.35 });   // windshield
-  m.cyl(0, fy + 0.1, -5.6, 1.95, 3.2, W, { axis: 'z', top: 0.3, ry: Math.PI, seg: 14 });
-  for (const x of [-1.0, 1.0]) for (let z = -2.4; z <= 2.8; z += 1.3) m.sph(x, fy + 0.25, z, 0.08, 0.5, 0.65, win, { lo: true });
-  m.box(0, fy - 0.55, 0.2, 2.04, 0.2, 9.0, accent);                          // cheatline
-  m.box(0, fy - 0.2, -0.4, 2.06, 0.08, 8.6, '#C9A54A');                      // gold pinstripe
-  for (const sd of [-1, 1]) {
-    m.box(sd * 3.6, fy - 0.75, -0.7, 6.4, 0.24, 2.0, '#EEEEEA', { ry: sd * 0.3 });
-    m.box(sd * 6.75, fy - 0.6, -1.75, 0.16, 1.1, 0.9, accent, { ry: sd * 0.3, rz: sd * -0.2 });   // winglets
-    m.cyl(sd * 1.55, fy + 0.55, -3.3, 1.15, 2.7, '#E9E9E6', { axis: 'z', seg: 12 });   // rear engines
-    m.cyl(sd * 1.55, fy + 0.55, -2.0, 0.95, 0.18, '#3A3F46', { axis: 'z', seg: 12 });
-    m.box(sd * 1.05, fy + 0.35, -3.3, 0.6, 0.18, 1.2, W);                     // pylons
-    m.sph(sd * 6.8, fy - 0.55, -1.9, 0.22, 0.22, 0.22, sd > 0 ? '#2DE36A' : '#FF3B3B', { emi: 1.5, lo: true });
-  }
-  m.box(0, fy + 0.6, -6.1, 0.24, 2.6, 1.7, accent, { rx: -0.4 });             // fin
-  m.box(0, fy + 3.05, -7.0, 4.8, 0.16, 1.0, W);                              // T-tail
-  m.box(0, fy + 3.0, -7.0, 4.8, 0.08, 1.02, accent);
-  for (const x of [-1.2, 1.2]) { m.cyl(x, 0.35, -0.9, 0.7, 0.28, PAL.tire, { axis: 'x', seg: 8 }); m.box(x, 0.35, -0.9, 0.14, fy - 0.8, 0.14, '#999'); }
-  m.cyl(0, 0.3, 4.2, 0.55, 0.22, PAL.tire, { axis: 'x', seg: 8 }); m.box(0, 0.3, 4.2, 0.12, fy - 0.8, 0.12, '#999');
-  m.sph(0, fy + 1.0, -1.0, 0.3, 0.2, 0.3, '#FF4A3A', { emi: 2, lo: true });
-}
-// update 26: a boxy FreightLine feeder freighter (Sherpa-style): square fuselage, strut-braced high wing, twin turboprops,
-// an H-tail with twin fins, no cabin windows, a big side cargo door, white with an orange band and a navy cheatline
-function cargoProp(m, accent) {
-  const W = '#F4F2EC', fy = 0.8;
-  m.box(0, fy, 0.2, 2.7, 2.6, 12.4, W);
-  m.box(0, fy + 0.2, 6.8, 2.3, 2.1, 1.4, W);
-  m.sph(0, fy + 1.2, 7.6, 2.1, 1.9, 1.6, W);
-  m.box(0, fy + 1.75, 7.3, 1.9, 0.5, 1.0, '#2E4562', { emi: 0.15, rx: -0.3 });   // cockpit glass
-  m.box(0, fy + 0.4, -7.0, 2.4, 2.0, 2.6, W); m.box(0, fy + 1.4, -8.6, 1.4, 1.2, 1.6, W);
-  m.box(0, fy + 0.15, 0.2, 2.74, 0.55, 12.4, accent);                          // orange band
-  m.box(0, fy + 1.55, 0.2, 2.74, 0.16, 12.0, '#2E3A5C');                        // navy cheatline
-  m.box(-1.36, fy + 0.5, -2.0, 0.05, 1.9, 2.8, '#E2DED4'); m.box(-1.38, fy + 0.5, -3.4, 0.04, 1.9, 0.1, '#8E8A82'); m.box(-1.38, fy + 0.5, -0.6, 0.04, 1.9, 0.1, '#8E8A82');   // cargo door
-  m.box(0, fy + 2.6, 0.8, 18.6, 0.35, 2.4, W);                                  // high wing
-  for (const sd of [-1, 1]) {
-    m.box(sd * 2.9, fy + 0.6, 0.8, 0.16, 2.6, 0.2, '#C9CDD2', { rz: sd * -0.75 });   // struts
-    m.cyl(sd * 3.9, fy + 2.4, 1.8, 1.25, 3.4, W, { axis: 'z', seg: 10 });
-    m.cyl(sd * 3.9, fy + 2.4, 3.6, 0.6, 0.4, accent, { axis: 'z', seg: 8 });
-    m.box(sd * 3.9, fy + 0.9, 3.72, 0.25, 3.0, 0.08, '#4A4F57'); m.box(sd * 3.9, fy + 2.28, 3.72, 3.0, 0.25, 0.08, '#4A4F57');
-    m.box(sd * 3.2, fy + 1.5, -9.0, 0.28, 2.8, 1.8, '#2E3A5C');                 // twin fins
-    m.box(sd * 1.3, 0.3, 0.6, 0.9, 0.9, 2.2, '#D9D5CC');                        // gear sponsons
-    m.cyl(sd * 1.3, 0.4, 0.6, 0.8, 0.4, PAL.tire, { axis: 'x', seg: 8 });
-    m.sph(sd * 9.3, fy + 2.75, 0.8, 0.3, 0.3, 0.3, sd > 0 ? '#2DE36A' : '#FF3B3B', { emi: 1.5, lo: true });
-  }
-  m.box(0, fy + 2.0, -9.0, 6.8, 0.25, 1.6, W);                                  // tailplane
-  m.cyl(0, 0.35, 5.6, 0.6, 0.3, PAL.tire, { axis: 'x', seg: 8 }); m.box(0, 0.35, 5.6, 0.18, fy + 0.3, 0.18, '#999');
-  m.sph(0, fy + 2.65, -1.0, 0.3, 0.2, 0.3, '#FF4A3A', { emi: 2, lo: true });
-  return m;
-}
-function bigPlane(m, cls, accent, freighter = false) {   // update 26: freighter = no cabin windows, a main-deck cargo door
-  const W = '#F8F8F5', win = '#2E4562';
-  const s = cls === 'heavy' ? 1.45 : 1;
-  if (cls === 'regional') {
-    const fy = 1.9;
-    m.cyl(0, fy, 0.5, 2.5, 12.5, W, { axis: 'z', seg: 14 });
-    m.sph(0, fy, 6.6, 2.5, 2.4, 3.2, W);
-    m.box(0, fy + 0.25, 7.4, 1.6, 0.5, 0.8, win, { emi: 0.15 });
-    m.cyl(0, fy + 0.25, -7.2, 2.45, 3.6, W, { axis: 'z', top: 0.3, ry: Math.PI, seg: 14 });
-    for (const x of [-1.24, 1.24]) { for (let z = -4.6; z < 5.6; z += 0.9) m.box(x, fy + 0.15, z, 0.08, 0.42, 0.42, win, { emi: 0.4 }); m.box(x, fy - 0.45, 5.6, 0.06, 1.5, 0.08, '#B5B8BE'); m.box(x, fy - 0.45, 6.4, 0.06, 1.5, 0.08, '#B5B8BE'); }
-    m.box(0, fy - 0.55, 0.5, 2.3, 0.3, 12, accent);
-    m.box(0, fy + 1.2, 0.8, 18.5, 0.35, 2.3, W);
-    for (const x of [-3.8, 3.8]) {
-      m.cyl(x, fy + 0.6, 1.6, 1.25, 3.6, W, { axis: 'z', seg: 10 });
-      m.cyl(x, fy + 0.6, 3.5, 0.6, 0.4, accent, { axis: 'z', seg: 8 });
-      m.box(x, fy + 0.6 - 1.5, 3.62, 0.25, 3.0, 0.08, '#4A4F57');
-      m.box(x, fy + 0.6 - 0.12, 3.62, 3.0, 0.25, 0.08, '#4A4F57');
-    }
-    m.box(0, fy + 1.0, -7.4, 0.35, 4.2, 2.6, accent, { rx: -0.3 });
-    m.box(0, fy + 4.9, -8.6, 6.0, 0.25, 1.5, W);
-    m.box(0, fy + 4.85, -8.6, 6.0, 0.15, 1.52, accent);
-    for (const x of [-1.6, 1.6]) m.cyl(x, 0.4, 0.4, 0.8, 0.4, PAL.tire, { axis: 'x', seg: 8 });
-    m.cyl(0, 0.4, 5.2, 0.7, 0.3, PAL.tire, { axis: 'x', seg: 8 });
-    m.box(0, 0, 5.2, 0.2, 1.4, 0.2, '#999');
-    m.sph(9.2, fy + 1.2, 0.8, 0.3, 0.3, 0.3, '#2DE36A', { emi: 1.5, lo: true });
-    m.sph(-9.2, fy + 1.2, 0.8, 0.3, 0.3, 0.3, '#FF3B3B', { emi: 1.5, lo: true });
-    return m;
-  }
-  // jet / heavy
-  const fy = 2.4 * s, d = 3.3 * s, L = 19 * s;
-  m.cyl(0, fy, 0, d, L, W, { axis: 'z', seg: 16 });
-  m.sph(0, fy, L / 2, d, d * 0.96, d * 1.4, W);
-  m.box(0, fy + d * 0.18, L / 2 + d * 0.35, d * 0.55, d * 0.18, d * 0.35, win, { emi: 0.15 });
-  m.cyl(0, fy + d * 0.05, -L / 2 - 2.6 * s, d * 0.98, 5.2 * s, W, { axis: 'z', top: 0.25, ry: Math.PI, seg: 16 });
-  if (!freighter) for (const x of [-d / 2 + 0.03, d / 2 - 0.03]) for (let z = -L * 0.4; z < L * 0.36; z += 1.05 * s) m.box(x, fy + d * 0.1, z, 0.08, 0.44 * s, 0.46 * s, win, { emi: 0.4 });   // MFZ: one window at a time, lit at dusk
-  for (const x of [-d / 2 + 0.01, d / 2 - 0.01]) {   // MFZ: doors, cockpit side windows
-    for (const z of [L * 0.37, -L * 0.42]) { m.box(x, fy - d * 0.22, z, 0.06, 1.75 * s, 0.08, '#B5B8BE'); m.box(x, fy - d * 0.22, z + 0.9 * s, 0.06, 1.75 * s, 0.08, '#B5B8BE'); m.box(x, fy - d * 0.22 + 1.7 * s, z + 0.45 * s, 0.06, 0.08, 0.98 * s, '#B5B8BE'); }
-    m.box(x * 0.92, fy + d * 0.2, L / 2 + d * 0.2, 0.08, 0.32 * s, 0.7 * s, win, { emi: 0.2 });
-  }
-  m.box(0, fy - d * 0.49, 0, d * 0.55, 0.12, L * 0.8, '#C4C7CD');   // belly
-  for (const sd of [-1, 1]) m.box(sd * 4.6 * s, fy - d * 0.42, 1.1 * s, 0.35 * s, 0.6 * s, 2.6 * s, '#D9D9D4');   // engine pylons
-  for (const sd of [-1, 1]) { m.cyl(sd * 0.22 * s, fy + d * 0.35 + 2.4 * s, -L / 2 - 2.0 * s, 1.5 * s, 0.06, PAL.white, { axis: 'x', seg: 12 }); m.cyl(sd * 0.24 * s, fy + d * 0.35 + 2.4 * s, -L / 2 - 2.0 * s, 0.9 * s, 0.06, shade(accent, 0.75), { axis: 'x', seg: 10 }); }   // tail logo
-  m.box(0, fy - d * 0.36, 0, d * 0.82, 0.4, L * 0.98, accent);
-  if (freighter) {   // a big main-deck cargo door forward on the left, a navy cheatline, a couple of cockpit-only windows
-    m.box(-d / 2 + 0.02, fy - 0.2, L * 0.24, 0.08, 2.4, 4.4, '#E4E0D6'); m.box(-d / 2 - 0.02, fy - 0.2, L * 0.24, 0.04, 2.4, 0.12, '#9A968E'); m.box(-d / 2 - 0.02, fy - 0.2, L * 0.24 + 2.2, 0.04, 2.4, 0.12, '#9A968E');
-    m.box(0, fy + d * 0.12, 0, d * 1.003, 0.35, L * 0.9, '#2E3A5C');
-  }
-  // swept wings
-  for (const sd of [-1, 1]) {
-    m.box(sd * 5.6 * s, fy - d * 0.32, -0.8 * s, 10.5 * s, 0.38 * s, 3.6 * s, '#EEEEEA', { ry: sd * 0.42, rz: sd * 0.07 });
-    m.box(sd * 10.6 * s, fy - d * 0.32 + 0.45 * s, -3.0 * s, 0.25, 1.2 * s, 1.0 * s, accent, { ry: sd * 0.42 });
-    m.cyl(sd * 4.6 * s, fy - d * 0.55, 1.7 * s, 1.75 * s, 3.8 * s, '#E9E9E6', { axis: 'z', seg: 12 });
-    m.cyl(sd * 4.6 * s, fy - d * 0.55, 3.55 * s, 1.5 * s, 0.2, '#3A3F46', { axis: 'z', seg: 12 });
-    m.cyl(sd * 4.6 * s, fy - d * 0.55, 1.2 * s, 1.8 * s, 0.6 * s, accent, { axis: 'z', seg: 12 });
-    m.box(sd * 4.2 * s, fy - 0.3 * s, -L * 0.48, 6.0 * s, 0.25 * s, 2.0 * s, '#EEEEEA', { ry: sd * 0.5 });
-  }
-  m.box(0, fy + d * 0.35, -L / 2 - 1.2 * s, 0.4 * s, 5.4 * s, 3.4 * s, accent, { rx: -0.55 });
-  m.box(0, fy + d * 0.35 + 2.8 * s, -L / 2 - 3.0 * s, 0.42 * s, 1.0 * s, 1.6 * s, shade(accent, 1.25), { rx: -0.55 });
-  for (const x of [-1.3 * s, 1.3 * s]) { m.cyl(x, 0.55 * s, -1.2 * s, 1.1 * s, 0.6 * s, PAL.tire, { axis: 'x', seg: 10 }); m.box(x, 0.6 * s, -1.2 * s, 0.3, fy - 0.6 * s, 0.3, '#999'); }
-  m.cyl(0, 0.45 * s, L * 0.38, 0.9 * s, 0.4, PAL.tire, { axis: 'x', seg: 8 });
-  m.box(0, 0.5 * s, L * 0.38, 0.25, fy - 0.8 * s, 0.25, '#999');
-  m.sph(10.9 * s, fy - d * 0.2, -3.6 * s, 0.35, 0.35, 0.35, '#2DE36A', { emi: 1.5, lo: true });
-  m.sph(-10.9 * s, fy - d * 0.2, -3.6 * s, 0.35, 0.35, 0.35, '#FF3B3B', { emi: 1.5, lo: true });
-  m.sph(0, fy + d * 0.5, 0, 0.35, 0.25, 0.35, '#FF4A3A', { emi: 2, lo: true });
-  return m;
-}
+// the GA trainer (Cessna-style); shared with the Flight School's tied-down trainers (honours the mesh's base matrix)
+function gaInto(m, accent = PAL.blue) { planeInto(m, 'ga', accent); }
 
 // ---------------------------------------------------------------- people
 const OUTFIT_COL = {

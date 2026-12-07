@@ -28,7 +28,7 @@ add('Planes', 'Meadowfield Air airliner (story plane)', () => {
   const A = buildAirliner();
   return { parts: ['shell', 'rest', 'doorF', 'doorR', 'flapL', 'flapR', 'slatL', 'slatR', 'spoilL', 'spoilR'].map(k => ({ mb: A[k], m: trs() })) };
 });
-for (const [cls, name, col] of [['jet', 'Narrow-body jet', '#C9473B'], ['heavy', 'Wide-body jet', '#3D8CD9'], ['regional', 'Regional jet', '#E0A030'],
+for (const [cls, name, col] of [['jet', 'Narrow-body jet', '#C9473B'], ['heavy', 'Wide-body jet', '#3D8CD9'], ['regional', 'Regional turboprop', '#E0A030'],
   ['biz', 'Business jet', '#2E4F86'], ['ga', 'Light aircraft (GA)', '#3E6FB8'], ['cargoJ', 'Cargo jet (FreightLine)', '#E8731C'], ['cargoR', 'Cargo turboprop (FreightLine)', '#E8731C']]) {
   add('Planes', name, () => one(planeMesh(cls, col)));
 }
@@ -160,7 +160,7 @@ function load(i) {
   return L;
 }
 // a light floor that catches the shadow
-const floorMesh = R.mesh(new MB().disc(0, 0, 1, 0, '#E1E5EA', 48));
+const floorMesh = R.mesh(new MB().disc(0, 0, 1, 0, '#C7CDD5', 48));
 
 let idx = 0, t0 = performance.now();
 function go(i, push = true) {
@@ -186,7 +186,8 @@ $('next').onclick = () => go(idx + 1);
 addEventListener('keydown', (ev) => { if (ev.key === 'ArrowRight' || ev.key === 'PageDown') go(idx + 1); if (ev.key === 'ArrowLeft' || ev.key === 'PageUp') go(idx - 1); });
 const q = new URLSearchParams(location.search), qi = parseInt(q.get('i'), 10);
 go(Number.isFinite(qi) ? qi : 0, false);
-window.__gallery = { M, go, get idx() { return idx; } };
+let freeze = null;   // tests: { yaw, el, zoom } freezes the camera
+window.__gallery = { M, go, get idx() { return idx; }, view: (v) => { freeze = v; } };
 
 const BG_TOP = hex('#F7F8FA'), BG_BOT = hex('#E4E8ED');
 function frame() {
@@ -196,8 +197,8 @@ function frame() {
   const cx = (b[0] + b[3]) / 2, cy = (b[1] + b[4]) / 2, cz = (b[2] + b[5]) / 2;
   const rad = Math.max(0.3, Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]) / 2);
   const fov = 34 * PI / 180, aspect = w / Math.max(1, h), fit = Math.min(1, aspect);
-  const dist = rad / Math.sin(fov / 2 * fit) * 1.04;
-  const yaw = 0.7 + t * 0.32, el = 0.36;
+  const dist = rad / Math.sin(fov / 2 * fit) * 1.04 * (freeze && freeze.zoom ? freeze.zoom : 1);
+  const yaw = freeze ? freeze.yaw : 0.7 + t * 0.32, el = freeze ? freeze.el : 0.36;
   const eye = [cx + Math.sin(yaw) * Math.cos(el) * dist, cy + Math.sin(el) * dist, cz + Math.cos(yaw) * Math.cos(el) * dist];
   const vp = mul(perspective(fov, aspect, Math.max(0.01, dist - rad * 2.2), dist + rad * 4), lookAt(eye, [cx, cy, cz], [0, 1, 0]));
   const sunDir = (() => { const v = [-0.45, 0.78, 0.43], l = Math.hypot(...v); return v.map(x => x / l); })();
@@ -207,7 +208,7 @@ function frame() {
   if (L.draw) L.draw(items, t);
   items.push({ mesh: floorMesh, m: trs(cx, b[1] - 0.01, cz, 0, 0, 0, rad * 3, 1, rad * 3), shadow: false });
   R.render({
-    items, vp, lightVP, shadowOn: true, sunDir, sunCol: [1.0, 0.97, 0.92], skyAmb: [0.62, 0.65, 0.7], gndAmb: [0.46, 0.45, 0.44],
+    items, vp, lightVP, shadowOn: true, sunDir, sunCol: [0.78, 0.76, 0.72], skyAmb: [0.44, 0.46, 0.5], gndAmb: [0.3, 0.29, 0.28],
     skyTop: BG_TOP, skyBot: BG_BOT, fogCol: BG_BOT, fogNear: 1e6, fogFar: 1e6 + 1, focus: [cx, 0, cz],
     night: 0, lights: 0, dusk: 0, lamps: new Float32Array(8), lampK: [0, 0], particles: [],
   });

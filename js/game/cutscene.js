@@ -68,12 +68,13 @@ const SUBS = [
 // 3c: the marshal is lit and framed, and his attackers come the long way round: through the gap in the apron fence
 // (x 78-80, open between z -24 and -18) or across the open apron. Waypoints are from the survival nav grid
 // (Nav.flow toward the marshal, then Nav.next), checked walkable and in line of sight by tests/marshal.mjs.
+// Build 3d: the two from the fence gap now pass outside the bigger wing's tip (the lane between it and the fence).
 // The marshal now stands aft of the wing (the wing hid him before), where your window looks out and back.
 const MARSHAL = [74, 4];
 const MZ_ROUTES = [
-  { pts: [[94, -30], [87, -27], [80, -20.5], [73, -12], [72.6, -4], [74.3, 2.65]], arrive: 68.75, look: 1 },
+  { pts: [[94, -30], [87, -27], [80, -21], [76.3, -16], [76.3, -8], [74.8, -3], [74.3, 2.65]], arrive: 68.75, look: 1 },
   { pts: [[52, 14], [62, 9.5], [72.75, 4.55]], arrive: 69.0, look: 4 },
-  { pts: [[101, -12], [97, -11], [89, -19], [81, -21], [73, -13], [69, -5], [72.85, 3.1]], arrive: 69.1, look: 0 },
+  { pts: [[101, -12], [97, -11], [89, -19], [81, -21], [76.6, -15], [76.6, -6], [72.85, 3.1]], arrive: 69.1, look: 0 },
 ];
 // 3c: the swarm's stops in both aisles, behind the two jammed drink carts (front edge at z ~3.4), far from your row (z -8.2)
 const SWARM = [[AX, 3.95], [-AX, 4.1], [AX, 5.05], [-AX, 5.2], [AX, 6.15], [-AX, 6.3], [AX, 7.25], [-AX, 7.4], [AX, 8.35], [-AX, 8.5], [AX, 9.5], [-AX, 9.7]];

@@ -1,3 +1,84 @@
+# Survive the Airport: build 3d (plane models), built on 3c
+
+Only the plane models changed, plus the plane collision boxes that go with them. Survival, base life, co-op/net,
+Rounds, the save format and the cutscene choreography are untouched. The cutscene and the parked planes use the new
+models automatically.
+
+## 1. The story plane's wing
+- **Bigger wing.** The span grows from 49 to 57 units and the root chord from 10.6 to 12.4, with the same sweep. It
+  now looks like an airliner's wing next to the wide fuselage. The slats, flaps and spoilers scale with it.
+- **Story plane body.** The Meadowfield Air airliner keeps its cabin, but the outside is rebuilt to the new standard:
+  - **Fuselage:** one smooth skin with a rounded nose and an upswept tail cone, which is now closed. The livery is
+    painted into the skin: blue cheatline, gold pinstripe and grey belly.
+  - **Windows and doors:** flush cabin windows that line up with the cabin's own windows, cockpit glass, and door
+    outlines.
+  - **Tail:** a real airfoil fin (blue, gold cap, roundel) and swept tailplanes with blue tips.
+  - **Engines and gear:** revolved engine nacelles on airfoil pylons, a belly fairing over the gear bay, and
+    four-wheel bogies.
+  - **Doors:** curved door panels with their swing arms.
+- **Collision.** The story plane's colliders match the bigger wing.
+- **Zombie routes.** The two marshal zombies that come through the fence gap now run outside the new wingtip. Their
+  timing is unchanged.
+
+## 2. Every plane rebuilt
+All planes now come from one toolkit (`js/render/planes.js`): lofted smooth fuselages, airfoil wings and tails,
+revolved nacelles, spinners and wheels, and windows, windshields and door outlines that follow the skin.
+- **Narrow-body jet** (A320-like): real proportions, kinked trailing edge, sharklet winglets, underwing turbofans,
+  twin-wheel gear.
+- **Wide-body jet** (777-like): raked wingtips, big turbofans, six-wheel bogies, four door pairs.
+- **Cargo jet (FreightLine):** no cabin windows, main-deck cargo door, navy cheatline, orange tail.
+- **Regional turboprop** (ATR-like): high wing on a fairing, six-blade props, T-tail, sponson gear. The gallery used to
+  call it "Regional jet".
+- **Business jet:** pointed nose, swept wing with winglets, rear engines on stub pylons, T-tail, oval windows.
+- **Light aircraft** (Cessna-like): rounded cabin and cowl, strut-braced high wing, wheel pants, two-blade prop.
+  This includes the trainers inside the Flight School.
+- **Cargo turboprop (FreightLine, Sherpa-like):** rounded-square body, strut-braced high wing, five-blade props, twin
+  fins on a tailplane, gear sponsons.
+
+## 3. No more floating pieces
+- **What was floating.** Plane parts that weren't attached to the plane are all gone. The 3c models had 55 such
+  parts across all planes, for example:
+  - door posts standing off the hull
+  - tail logos and spoiler plates hanging under the wing
+  - door slabs poking out of the skin
+  - cheatlines hovering off the fuselage
+- **Map.** A cargo container that sat inside the crashed jet's wing now lies clear of the wreck.
+- **New test: `tests/planeparts.mjs`.** It splits every plane model into its separate parts and joins the parts that
+  touch or pass through each other. It flags anything not connected to the rest of the plane and reports where it
+  is. It covers:
+  - all seven types
+  - the story plane with doors closed
+  - the story plane with doors open and the slide out (the parked plane)
+  - the cutscene skin with the doorway cut
+  All pass. Against the 3c models it reports the 55 loose parts.
+- **New test: `tests/planecol.mjs`.** It checks that every part of each plane a person could walk into lies inside
+  that plane's collision boxes.
+
+## 4. Collision and placement
+- **Placement.** Plane positions on the map are unchanged.
+- **Collision boxes.** They are refitted to the new shapes: fuselage, wing (raised to the new wing height), tailplane
+  and engines. New boxes cover the turboprops' propellers. The survival, base-life, route and level tests all pass.
+
+## Also
+- **Gallery.** The gallery floor is a little darker and the light softer, so white planes no longer blend into the
+  background.
+- **Load time.** Each plane is built once per type and colour and then reused.
+
+## Files
+- **New:**
+  - `js/render/planes.js`
+  - `tests/planeparts.mjs`
+  - `tests/planecol.mjs`
+  - `tests/planeshots.mjs`
+- **Changed:**
+  - `js/render/models.js` (`planeMesh` and the GA trainer now come from `planes.js`)
+  - `js/game/airliner.js` (story plane exterior, wing, colliders)
+  - `js/game/map.js` and `js/game/mapx.js` (plane collision boxes, the wreck's container)
+  - `js/game/cutscene.js` (two zombie routes moved outside the wingtip)
+  - `js/gallery.js` (lighting, floor, regional plane's name)
+
+---
+
 # Survive the Airport: build 3c (intro cutscene fixes + model gallery), built on "Base life"
 
 Only the opening cutscene changed, plus a new standalone model gallery page. Survival, base life, co-op and the

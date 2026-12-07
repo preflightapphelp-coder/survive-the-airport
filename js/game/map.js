@@ -287,10 +287,11 @@ export function buildMap(opts = {}) {
 
   // ---------------- apron (start): two parked jets as cover, baggage train, ULD containers, wall-buys
   const prop = (fn, x, z, yaw, s, rects, o = {}) => { place(stat, fn, x, z, yaw, s); for (const r of rects) { const [a, b, c, d, h] = r; const R = rotRect(x, z, yaw, a * s, b * s, c * s, d * s); col(R[0], R[1], R[2], R[3], (h || 3) * s, { shoot: o.shoot !== undefined ? o.shoot : (h || 3) * s > 2.4 }); } };
-  const jetRects = [[-1.75, -14.6, 1.75, 12.3, 4.2], [-11, -4.6, 11, 1.4, 1.5], [-6.3, -11.4, 6.3, -8.2, 3.5], [-5.6, 0.6, -3.6, 3.7, 1.6], [3.6, 0.6, 5.6, 3.7, 1.6]];
+  // build 3d: collision boxes fitted to the new plane models (fuselage, wing, tailplane, engines), in model units
+  const jetRects = [[-1.5, -14.6, 1.5, 12.3, 4.4], [-12.9, -5.4, 12.9, 2.1, 2.4], [-4.6, -14.2, 4.6, -10.2, 3.5], [-5.4, -2.2, -3.8, 1.7, 1.6], [3.8, -2.2, 5.4, 1.7, 1.6]];
   const gaRects = [[-0.8, -4.6, 0.8, 3.5, 2.4], [-5.5, -0.3, 5.5, 1.3, 2.4], [-1.9, -4.6, 1.9, -3.5, 2]];
-  const bizRects = [[-1.1, -7.3, 1.1, 6.1, 2.8], [-6.8, -2.6, 6.8, 0.6, 1.2], [-2.4, -7.6, 2.4, -6.4, 4.8]];
-  const regRects = [[-1.3, -9.0, 1.3, 8.2, 3.2], [-9.3, -0.4, 9.3, 2, 3.4], [-3, -9.4, 3, -7.8, 3.4]];
+  const bizRects = [[-1.0, -7.6, 1.0, 6.6, 2.3], [-6.8, -2.0, 6.8, 0.9, 1.8], [-1.8, -4.6, 1.8, -2.1, 2.1], [-2.4, -7.6, 2.4, -6.4, 4.8]];
+  const regRects = [[-1.0, -9.3, 1.0, 8.3, 3.0], [-9.0, -0.7, 9.0, 1.1, 3.4], [-2.5, -8.0, 2.5, -6.6, 4.9], [-3.95, -1.3, -1.35, 2.6, 3.6], [1.35, -1.3, 3.95, 2.6, 3.6]];
   prop(planeMesh('jet', '#C9473B'), -45, -22, Math.PI, 1.55, jetRects);
   // the story airliner (Meadowfield Air) parked at the east apron gate; drawn by the view, collides here
   M.myPlane = { x: 45, z: -22, yaw: Math.PI, state: { front: 0, rear: 0, slide: 0 } };
@@ -354,7 +355,7 @@ export function buildMap(opts = {}) {
   prop(vehicleMesh('fire'), 225, -50, 0, 2, [[-1.3, -3.5, 1.3, 3.6, 3]]);
   prop(vehicleMesh('fuel'), 150, -60, Math.PI / 2, 2, [[-1.2, -3.4, 1.2, 3.1, 2.5]]);
   prop(vehicleMesh('fuel'), 175, -20, 0.0, 2, [[-1.2, -3.4, 1.2, 3.1, 2.5]]);
-  prop(planeMesh('cargoR', '#E8731C'), 160, 30, -Math.PI / 2, 1.6, [[-1.4, -9.6, 1.4, 8.4, 3.4], [-9.4, -0.4, 9.4, 2, 3.6], [-3.4, -9.8, 3.4, -8.2, 3.6]]);
+  prop(planeMesh('cargoR', '#E8731C'), 160, 30, -Math.PI / 2, 1.6, [[-1.4, -10.3, 1.4, 8.5, 3.4], [-9.4, -0.4, 9.4, 2, 3.6], [-3.4, -9.8, 3.4, -8.2, 3.6], [-5.4, -0.4, -2.4, 4.3, 3.6], [2.4, -0.4, 5.4, 4.3, 3.6]]);
   // ops bunker with the LMG wall-buy
   solid(stat, 136, -88, 156, -76, 6, '#9AA3AD'); rbox(stat, 135.5, 6, -88.5, 156.5, 6.6, -75.5, '#7F8A95');
   wallbuy('lmg', 146, -75.8, 1, 'tower');
@@ -396,7 +397,8 @@ export function buildMap(opts = {}) {
   for (const [x, z, s] of [[-40, 132, 1], [64, 212, 1.3], [-70, 196, 0.8], [175, 140, 1], [-130, 120, 1.1], [150, 148, 0.9]]) solid(stat, x - 3 * s, z - 2 * s, x + 3 * s, z + 2 * s, 2.2 * s, '#6E6B68');
   solid(stat, -6, 74, 6, 84, 6, '#B9473C'); rbox(stat, -6.5, 6, 73.5, 6.5, 6.5, 84.5, PAL.cream);
   wallbuy('rifle', 0, 84.2, 1, 'field');
-  for (const [x, z] of [[-150, 210], [150, 215], [-240, 130], [250, 120]]) { const u = new MB(); u.box(0, 0.3, 0, 2.2, 0.35, 2.6, '#55595F'); u.box(0.25, 0.65, 0, 1.6, 1.7, 2.3, '#C8CDD2'); prop(u, x, z, 0.4, 2.2, [[-1.1, -1.3, 1.1, 1.3, 2.35]]); }
+  // (build 3d: the first container used to sit inside the crashed jet's wing; it now lies clear of the wreck)
+  for (const [x, z] of [[-122, 205], [150, 215], [-240, 130], [250, 120]]) { const u = new MB(); u.box(0, 0.3, 0, 2.2, 0.35, 2.6, '#55595F'); u.box(0.25, 0.65, 0, 1.6, 1.7, 2.3, '#C8CDD2'); prop(u, x, z, 0.4, 2.2, [[-1.1, -1.3, 1.1, 1.3, 2.35]]); }
   prop(vehicleMesh('plow'), -100, 140, Math.PI / 2, 2, [[-2.3, -2, 2.3, 3.9, 2.5]]);
   prop(vehicleMesh('follow'), -112, 96, 0.3, 2, [[-1, -2.2, 1, 2.2, 2]]);
 
