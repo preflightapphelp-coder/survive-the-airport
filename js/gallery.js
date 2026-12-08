@@ -5,7 +5,7 @@
 import { Renderer } from './engine/renderer.js';
 import { MB, hex } from './engine/mesh.js';
 import { trs, mul, lookAt, perspective, ortho } from './engine/math.js';
-import { buildingMesh, vehicleMesh, planeMesh, trainCarMesh, bannerMesh, personParts, paxMesh, tree, house, cityTower } from './render/models.js';
+import { buildingMesh, vehicleMesh, carMesh, planeMesh, trainCarMesh, bannerMesh, personParts, paxMesh, tree, house, cityTower } from './render/models.js';
 import { pieceMesh, doorLeafMesh, toolMesh, bagMesh, cartMesh, seatsMesh } from './game/survmodels.js';
 import { View, gunMesh } from './game/view.js';
 import { buildMap } from './game/map.js';
@@ -37,8 +37,9 @@ for (const [t, name] of [['fuel', 'Fuel truck'], ['tug', 'Pushback tug'], ['bag'
   ['fire', 'Fire truck (ARFF)'], ['deice', 'De-icing truck'], ['plow', 'Snow plow']]) add('Vehicles', name, () => one(vehicleMesh(t)));
 add('Vehicles', 'Baggage cart', () => one(cartMesh()));
 add('Vehicles', 'Train car', () => one(trainCarMesh()));
-add('Vehicles', 'Parked car (sedan)', (c) => c.cut(-44, -128, -36, -122));
-add('Vehicles', 'Catering truck', (c) => c.cut(-646, -46, -634, -34));
+add('Vehicles', 'Parked car (sedan)', () => one(carMesh('#F5F2EA', 0)));
+add('Vehicles', 'Parked car (SUV)', () => one(carMesh('#3E6FB8', 1)));
+add('Vehicles', 'Catering truck', () => one(vehicleMesh('catering')));
 add('Vehicles', 'Banner', () => one(bannerMesh()));
 // buildings
 const BLD = [['terminal', 'Terminal hall'], ['wcon', 'Concourse A'], ['econ', 'Concourse B'], ['t2', 'Terminal 2'], ['ccon', 'Concourse C'], ['dcon', 'Concourse D'],

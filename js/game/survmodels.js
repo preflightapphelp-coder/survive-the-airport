@@ -2,6 +2,7 @@
 // length along x, depth along z), hand-held tools and melee weapons (pointing along +z from the grip), dropped bags,
 // pushable baggage carts and seat rows.
 import { MB } from '../engine/mesh.js';
+import { cartInto } from '../render/vehicles.js';
 
 const WOOD = '#9A7148', WOOD2 = '#7E5A37', DARK = '#3C3A38', METAL = '#8C9096', RUST = '#8A5A3A', NAIL = '#C9CCD0';
 
@@ -121,15 +122,7 @@ export function bagMesh(death) {
   m.sph(0, 0.5, 0, 1.3, 1.0, 1.0, c); m.box(0, 0.95, 0, 0.3, 0.35, 0.3, '#2A2A2A'); m.box(0, 0.4, 0.48, 0.7, 0.4, 0.1, death ? '#8E2A22' : '#3A4A2E');
   return m;
 }
-export function cartMesh() {
-  const m = new MB();
-  m.box(0, 0.7, 0, 2.6, 0.18, 4.4, '#5F6670'); m.box(-1.28, 0.88, 0, 0.08, 1.5, 4.4, '#7A818B'); m.box(1.28, 0.88, 0, 0.08, 1.5, 4.4, '#7A818B');
-  m.box(0, 0.88, 2.15, 2.6, 2.0, 0.08, '#7A818B'); m.box(0, 2.4, 0, 2.7, 0.12, 4.6, '#3D6FB8');
-  for (const [x, z] of [[-1, -1.6], [1, -1.6], [-1, 1.6], [1, 1.6]]) m.cyl(x, 0.35, z, 0.7, 0.3, '#1E1E20', { axis: 'x' });
-  m.box(0, 0.6, -2.6, 0.18, 0.18, 1.0, '#3A3A3C');
-  m.box(-0.5, 0.88, -0.8, 1.1, 0.9, 1.6, '#7A3B2E'); m.box(0.55, 0.88, 0.6, 1.0, 1.0, 1.5, '#2F4F7A'); m.box(-0.4, 0.88, 1.2, 1.0, 0.6, 1.2, '#3F5A3A');
-  return m;
-}
+export function cartMesh() { return cartInto(new MB()); }   // build 3f: the covered baggage cart, shaped in render/vehicles.js
 export function seatsMesh() {
   const m = new MB();
   m.box(0, 0, 0, 5.6, 0.12, 0.6, '#2E2E30'); m.box(-2.3, 0, 0, 0.15, 0.85, 0.15, '#5A5E66'); m.box(2.3, 0, 0, 0.15, 0.85, 0.15, '#5A5E66');

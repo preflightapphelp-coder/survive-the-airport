@@ -2,6 +2,8 @@
 import { MB, hex, shade, mix } from '../engine/mesh.js';
 import { trs, mul } from '../engine/math.js';
 import { planeInto } from './planes.js';
+import { vehicleInto, carInto, trainInto } from './vehicles.js';
+export { carMesh } from './vehicles.js';
 import { cleanAv, SKIN, HAIRCOL, SHIRT, PANTS, HAIRS, HATS, hatColor } from './avatar.js';
 // Meadowfield Zombies: only the footprint data the reused building models need (the airport builder tables are gone)
 const BUILD = { shack: { tier: 1, w: 16, d: 11 }, regional: { tier: 2, gates: 2, gateSize: 2, w: 34, d: 16 }, commuter: { tier: 3, gates: 3, gateSize: 3, w: 62, d: 20 }, mainline: { tier: 4, gates: 4, gateSize: 3, w: 86, d: 24 }, hub: { tier: 5, gates: 4, gateSize: 4, w: 120, d: 28 } };
@@ -374,11 +376,8 @@ function fbo(m) {
 
 // ------------------------------------------------------------------ update 26: building expansion, batch 2
 // a car parked inside a building model (x, y, z in the building frame, nose toward yaw)
-function carAt(m, x, y, z, yaw, col) {
-  const c = Math.cos(yaw), s = Math.sin(yaw);
-  m.box(x, y + 0.1, z, 2.0, 0.3, 4.1, '#2A2D33', { ry: yaw });
-  m.box(x, y + 0.35, z, 1.9, 0.8, 4.0, col, { ry: yaw });
-  m.box(x - s * 0.2, y + 1.1, z - c * 0.2, 1.6, 0.7, 2.2, '#9CC8E8', { ry: yaw });
+function carAt(m, x, y, z, yaw, col) {   // build 3f: the shaped car from vehicles.js (same 1.9 x 4.1 footprint)
+  const prev = m.base; m.setBase(prev ? mul(prev, trs(x, y, z, yaw)) : trs(x, y, z, yaw)); carInto(m, col, 0); m.setBase(prev);
 }
 const CAR_PAINT = ['#C9473B', '#3E6FB8', '#E8E2D2', '#4C8A5A', '#E0B23A', '#59606B', '#F5F2EA', '#2F3B52'];
 // a vehicle model parked inside a building model
@@ -599,17 +598,8 @@ function subway(m) {
   m.cyl(-8.0, 0.3, -5.6, 0.25, 4.0, '#8A8F96', { seg: 6 }); m.cyl(-8.0, 4.3, -5.6, 1.6, 0.25, '#2F6FD0', { axis: 'z', seg: 16, emi: 0.4 }); m.box(-8.0, 4.6, -5.45, 1.1, 0.3, 0.04, PAL.white, { emi: 0.6 });
 }
 
-// the people-mover car (local +z = forward); the scene draws it on the guideway at deck height
-export function trainCarMesh() {
-  const m = new MB();
-  m.box(0, 0.2, 0, 2.7, 2.6, 7.0, '#F4F6F8');
-  m.box(0, 0.6, 0, 2.74, 0.3, 7.04, '#2F6FD0');
-  for (const x of [-1.37, 1.37]) m.box(x, 1.2, 0, 0.06, 1.0, 5.8, '#2E4562', { emi: 0.5 });
-  m.box(0, 2.8, 0, 2.3, 0.25, 6.4, '#DDE3E9');
-  for (const z of [-3.52, 3.52]) { m.box(0, 1.1, z, 2.2, 1.2, 0.06, '#2E4562', { emi: 0.4 }); m.box(-0.8, 0.5, z, 0.4, 0.25, 0.06, '#FFF6D8', { emi: 1.4 }); m.box(0.8, 0.5, z, 0.4, 0.25, 0.06, '#FFF6D8', { emi: 1.4 }); }
-  m.box(0, 0, 0, 2.2, 0.3, 6.4, '#5D6670');                                      // running gear
-  return m;
-}
+// the people-mover car (local +z = forward); the scene draws it on the guideway at deck height. Build 3f: shaped in vehicles.js
+export function trainCarMesh() { return trainInto(new MB()); }
 
 function firestation(m) {
   m.box(0, 0, 0, 16, 0.3, 12, '#CFC6B8');
@@ -681,86 +671,9 @@ function terminal(m, kind, B) {
 }
 
 // ---------------------------------------------------------------- vehicles
-function wheels(m, xs, zs, d = 1.1, y = 0) { for (const x of xs) for (const z of zs) m.cyl(x, y + d / 2, z, d, 0.5, PAL.tire, { axis: 'x', seg: 10 }); }
-export function vehicleMesh(type, into = null) {   // update 26: `into` draws the vehicle into another mesh (a building's parked plow)
-  const m = into || new MB();
-  switch (type) {
-    case 'ops':
-      m.box(0, 0.5, 0, 2.2, 0.8, 5, PAL.white);
-      m.box(0, 1.3, 0.6, 2.1, 1.2, 2.2, PAL.white);
-      m.box(0, 1.5, 1.72, 1.9, 0.75, 0.08, PAL.glassDark, { emi: 0.2 });
-      m.box(1.06, 1.5, 0.6, 0.06, 0.7, 1.8, PAL.glassDark);
-      m.box(-1.06, 1.5, 0.6, 0.06, 0.7, 1.8, PAL.glassDark);
-      m.box(0, 2.5, 0.6, 1.6, 0.28, 0.4, PAL.orange, { emi: 1 });
-      m.box(0, 0.55, -1.4, 2.3, 0.2, 2.1, PAL.orange);
-      m.box(0, 1.3, -2.45, 2.2, 0.5, 0.15, PAL.white);
-      wheels(m, [-1.05, 1.05], [-1.6, 1.6], 1.0);
-      break;
-    case 'fuel':
-      m.box(0, 0.5, 2.1, 2.3, 1.9, 1.8, PAL.gold);
-      m.box(0, 1.5, 3.02, 2.0, 0.8, 0.08, PAL.glassDark, { emi: 0.2 });
-      m.box(0, 0.4, -0.6, 2.0, 0.35, 5.6, PAL.dark);
-      m.cyl(0, 1.75, -1.0, 2.3, 4.4, '#F3CD3C', { axis: 'z', seg: 14 });
-      m.cyl(0, 1.75, -1.0, 2.36, 0.25, '#D9A821', { axis: 'z', seg: 14 });
-      m.box(0, 2.9, -1, 0.8, 0.25, 2.5, '#C8C8C8');
-      m.box(0, 2.45, 2.1, 1.4, 0.2, 0.4, PAL.orange, { emi: 1 });
-      wheels(m, [-1.1, 1.1], [-2.4, -1.2, 2.1], 1.05);
-      break;
-    case 'plow':
-      m.box(0, 0.5, 1.4, 2.3, 1.9, 2, PAL.orange);
-      m.box(0, 1.5, 2.42, 2.0, 0.8, 0.08, PAL.glassDark, { emi: 0.2 });
-      m.box(0, 0.5, -1.2, 2.4, 1.3, 3.2, '#E07A1F');
-      m.wedge(0, 0.3, 3.4, 4.6, 1.3, 1.0, '#C9CDD2', { ry: 0 });
-      m.box(0, 2.45, 1.4, 1.4, 0.2, 0.4, PAL.orange, { emi: 1 });
-      wheels(m, [-1.15, 1.15], [-1.6, 1.4], 1.15);
-      break;
-    case 'bag':
-      m.box(0, 0.4, 2.2, 1.8, 0.9, 1.8, PAL.blue);
-      m.box(0, 1.3, 2.0, 1.6, 0.9, 0.9, '#E6EEF5');
-      for (const z of [-0.2, -3.0]) {
-        m.box(0, 0.5, z, 1.8, 0.25, 2.4, '#7E8790');
-        m.box(-0.3, 0.75, z - 0.4, 0.9, 0.7, 0.8, '#C08A52'); m.box(0.4, 0.75, z + 0.4, 0.8, 0.6, 0.9, '#B07A45'); m.box(0, 1.45, z, 0.8, 0.5, 0.7, '#CF9A60');
-        wheels(m, [-0.85, 0.85], [z - 0.8, z + 0.8], 0.6);
-      }
-      wheels(m, [-0.85, 0.85], [1.6, 2.8], 0.75);
-      break;
-    case 'tug':
-      m.box(0, 0.35, 0, 2.6, 0.9, 4.2, PAL.gold);
-      m.box(0, 1.25, -0.9, 1.6, 0.9, 1.3, '#E6EEF5');
-      m.box(0, 0.35, 2.2, 1.0, 0.4, 0.6, PAL.dark);
-      wheels(m, [-1.2, 1.2], [-1.3, 1.3], 0.9);
-      break;
-    case 'deice':
-      m.box(0, 0.5, 2, 2.3, 1.8, 1.8, PAL.white);
-      m.box(0, 1.5, 2.92, 2.0, 0.8, 0.08, PAL.glassDark);
-      m.box(0, 0.5, -1.2, 2.3, 1.6, 3.4, '#4FA3C9');
-      m.box(0, 2.1, -1.2, 0.5, 0.5, 4.5, '#DDD', { rx: -0.5 });
-      m.box(0, 3.9, -3.2, 1.3, 1.0, 1.3, PAL.orange);
-      wheels(m, [-1.1, 1.1], [-2.0, 2.0], 1.05);
-      break;
-    case 'follow':
-      m.box(0, 0.4, 0, 2.0, 0.8, 4.4, PAL.gold);
-      m.box(0, 1.2, -0.2, 1.8, 0.8, 2.2, PAL.gold);
-      m.box(0, 1.35, 0.92, 1.7, 0.6, 0.06, PAL.glassDark);
-      m.box(0, 2.0, -0.6, 1.6, 0.8, 0.12, PAL.dark);
-      for (let i = 0; i < 4; i++) m.box(-0.6 + i * 0.4, 2.05 + (i % 2) * 0.35, -0.53, 0.4, 0.35, 0.05, PAL.gold, { emi: 0.6 });
-      m.box(0, 2.0, -0.2, 1.2, 0.2, 0.35, PAL.orange, { emi: 1 });
-      wheels(m, [-0.95, 0.95], [-1.4, 1.4], 0.9);
-      break;
-    case 'fire':
-      m.box(0, 0.5, 0, 2.5, 2.4, 7, '#D33A30');
-      m.box(0, 1.8, 2.9, 2.3, 0.9, 1.0, PAL.glassDark);
-      m.box(0, 2.9, -0.5, 0.9, 0.3, 5.5, '#DDD');
-      m.box(0, 3.0, 2.6, 1.6, 0.3, 0.4, '#3A8CFF', { emi: 1 });
-      m.box(0, 1.2, 0, 2.55, 0.25, 6.6, PAL.white);
-      wheels(m, [-1.2, 1.2], [-2.4, -1.0, 2.4], 1.2);
-      break;
-    default:
-      m.box(0, 0.4, 0, 2, 1.6, 4.5, PAL.white);
-      wheels(m, [-1, 1], [-1.4, 1.4], 0.9);
-  }
-  return m;
-}
+// build 3f: every vehicle is built by js/render/vehicles.js (shaped bodies, wheels on axles, lamps, livery from the photos).
+// `into` draws the vehicle into another mesh through its base matrix (a building's parked plow), as before.
+export function vehicleMesh(type, into = null) { return vehicleInto(into || new MB(), type); }
 
 // ---------------------------------------------------------------- aircraft
 // update 15: the banner a tow plane trails (local +z is the nose, so it streams out behind at -z)

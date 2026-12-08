@@ -127,7 +127,7 @@ export function extendSurvival(M, H) {
   prop(planeMesh('jet', '#4C8A5A'), -740, -90, Math.PI / 2, 1.55, jetRects);
   prop(planeMesh('jet', '#C9473B'), -740, 10, Math.PI / 2, 1.55, jetRects);
   // west apron between the piers: parked jets, catering trucks, carts, containers
-  const catering = () => { const m = new MB(); m.box(0, 0.5, 2.6, 2.3, 1.9, 1.8, '#F5F2EA'); m.box(0, 1.5, 3.52, 2.0, 0.8, 0.08, PAL.glassDark, { emi: 0.2 }); m.box(0, 0.4, -0.4, 2.0, 0.35, 5.6, PAL.dark); m.box(0, 2.2, -0.6, 2.5, 2.4, 4.8, '#E8E4DA'); m.box(0, 2.4, 1.85, 2.52, 0.4, 0.06, '#3E6FB8'); for (const z of [-2.4, 2.3]) for (const x of [-1.1, 1.1]) m.cyl(x, 0.5, z, 1.0, 0.4, PAL.tire, { axis: 'x', seg: 10 }); m.box(0, 1.2, -0.6, 1.6, 1.0, 3.6, '#9AA0A6'); return m; };
+  const catering = () => vehicleMesh('catering');   // build 3f: shaped in render/vehicles.js
   prop(planeMesh('jet', '#3D8CD9'), -600, -100, Math.PI, 1.55, jetRects);
   prop(planeMesh('jet', '#E0A030'), -545, 20, Math.PI, 1.55, jetRects);
   for (const [x, z, yaw] of [[-640, -40, 0], [-505, -110, Math.PI / 2], [-580, 55, 0], [-700, 75, Math.PI / 2]]) { prop(catering(), x, z, yaw, 2, [[-1.25, -3.2, 1.25, 3.6, 4.8]]); cont('catering', x + Math.cos(yaw) * 3.4, z - Math.sin(yaw) * 3.4); }

@@ -6,7 +6,7 @@
 // World units: a person is ~3.7 units tall (1 unit ≈ 0.48 m). +x = east, -z = north (top of the screen).
 import { MB, shade } from '../engine/mesh.js';
 import { trs, mul, normalMat } from '../engine/math.js';
-import { buildingMesh, planeMesh, vehicleMesh, tree, PAL } from '../render/models.js';
+import { buildingMesh, planeMesh, vehicleMesh, carMesh, tree, PAL } from '../render/models.js';
 import { AIR_COLLIDERS } from './airliner.js';
 
 export const BOUNDS = { x0: -300, x1: 300, z0: -260, z1: 250 };
@@ -363,21 +363,9 @@ export function buildMap(opts = {}) {
 
   // ---------------- Landside & Parking (north)
   prop(buildingMesh('garage'), 60, -215, 0, 2.0, [[-10, -11, 10, 11, 12]]);
-  // a parked car: body, glasshouse, roof, wheels with hubs, bumpers, head- and taillights, mirrors, door seams
+  // a parked car (build 3f: the shaped sedan / SUV from render/vehicles.js, same footprint)
   const car = (x, z, yaw, c, kind = 0) => {
-    const m = new MB(), glass = '#3B5570', dk = shade(c, 0.7);
-    m.box(0, 0.32, 0, 1.92, 0.62, 4.1, c);
-    m.box(0, 0.32, 1.85, 1.94, 0.28, 0.4, '#2A2D33'); m.box(0, 0.32, -1.85, 1.94, 0.28, 0.4, '#2A2D33');   // bumpers
-    if (kind === 1) { m.box(0, 0.94, -0.35, 1.8, 0.72, 3.0, glass); m.box(0, 1.66, -0.35, 1.84, 0.1, 3.0, c); }   // SUV / wagon
-    else { m.box(0, 0.94, -0.2, 1.74, 0.62, 2.0, glass); m.box(0, 1.56, -0.2, 1.7, 0.1, 1.8, c); m.wedge(0, 0.94, 0.95, 1.74, 0.6, 0.5, glass, { ry: Math.PI / 2 }); }
-    for (const sx of [-1, 1]) {
-      for (const sz of [-1.3, 1.3]) { m.cyl(sx * 0.9, 0.35, sz, 0.72, 0.32, '#1A1B1E', { axis: 'x', seg: 10 }); m.cyl(sx * 1.02, 0.35, sz, 0.36, 0.06, '#B9BEC4', { axis: 'x', seg: 8 }); }
-      m.box(sx * 0.68, 0.55, 2.04, 0.42, 0.18, 0.06, '#FFF2C8', { emi: 0.9 });   // headlights
-      m.box(sx * 0.7, 0.58, -2.04, 0.38, 0.16, 0.06, '#E0261C', { emi: 0.8 });   // taillights
-      m.box(sx * 0.99, 0.95, 0.75, 0.14, 0.12, 0.22, dk);                         // mirrors
-      m.box(sx * 0.965, 0.35, 0.1, 0.02, 0.55, 0.05, dk);                         // door seam
-    }
-    m.box(0, 0.47, 2.06, 0.7, 0.16, 0.04, '#2A2D33');                              // grille
+    const m = carMesh(c, kind);
     prop(m, x, z, yaw, 2.1, [[-1, -2.1, 1, 2.1, 1.9]]);
     if (SURV && (M._cars = (M._cars || 0) + 1) % 3 === 0) cont('car', x + Math.cos(yaw) * 2.6, z - Math.sin(yaw) * 2.6);
   };
