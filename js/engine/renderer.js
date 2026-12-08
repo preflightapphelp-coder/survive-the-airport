@@ -264,7 +264,7 @@ export class Renderer {
       gl.uniformMatrix4fv(this.depth.u.uLightVP, false, F.lightVP);
       if (F.shadowSlope) { gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(F.shadowSlope, F.shadowSlope * 2); }   // cutscene: slope-scaled bias, no acne on grazing dusk light
       for (const it of F.items) {
-        if (it.shadow === false || it.xray || !it.mesh || !it.mesh.count) continue;
+        if (it.shadow === false || it.xray || it.vm || !it.mesh || !it.mesh.count) continue;
         gl.uniformMatrix4fv(this.depth.u.uModel, false, it.m);
         gl.bindVertexArray(it.mesh.vao);
         gl.drawArrays(gl.TRIANGLES, 0, it.mesh.count);
@@ -305,7 +305,7 @@ export class Renderer {
     if (P.u.uLampK) gl.uniform2f(P.u.uLampK, LK[0], LK[1]);
     const one = [1, 1, 1], none = [0, 0, 0, 0];
     for (const it of F.items) {
-      if (!it.mesh || !it.mesh.count || it.xray || it.ghost) continue;
+      if (!it.mesh || !it.mesh.count || it.xray || it.ghost || it.vm) continue;
       gl.uniformMatrix4fv(P.u.uModel, false, it.m);
       gl.uniform3fv(P.u.uTint, it.tint || one);
       gl.uniform4fv(P.u.uOver, it.over || none);
@@ -389,6 +389,24 @@ export class Renderer {
         gl.drawArrays(pt.mode === 'lines' ? gl.LINES : gl.POINTS, 0, pt.data.length / 3);
       }
       gl.depthMask(true); gl.disable(gl.BLEND);
+    }
+    // build 3e: the first-person hands and held item (`vm` items): drawn last over a cleared depth buffer with their own
+    // projection (F.vmVP), so they are never cut by a wall you stand against. Lit and shadowed like everything else.
+    let vmN = 0; for (const it of F.items) if (it.vm && it.mesh && it.mesh.count) vmN++;
+    if (vmN && F.vmVP) {
+      gl.clear(gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST); gl.depthMask(true);
+      gl.useProgram(P.p); gl.uniformMatrix4fv(P.u.uVP, false, F.vmVP);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.shadowTex);
+      for (const it of F.items) {
+        if (!it.vm || !it.mesh || !it.mesh.count) continue;
+        gl.uniformMatrix4fv(P.u.uModel, false, it.m);
+        gl.uniform3fv(P.u.uTint, it.tint || one);
+        gl.uniform4fv(P.u.uOver, it.over || none);
+        if (P.u.uSnowK) gl.uniform1f(P.u.uSnowK, 0);
+        gl.bindVertexArray(it.mesh.vao);
+        gl.drawArrays(gl.TRIANGLES, 0, it.mesh.count);
+        this.stats.draws++;
+      }
     }
     gl.bindVertexArray(null);
   }

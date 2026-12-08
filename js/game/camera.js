@@ -49,3 +49,48 @@ export class ShooterCam {
     return { x: (cx / cw * 0.5 + 0.5) * this.w, y: (1 - (cy / cw * 0.5 + 0.5)) * this.h, vis: cw > 0 };
   }
 }
+
+// Build 3e: the first-person camera for Survival. Same interface as ShooterCam (yaw, forward/right, follow, compute,
+// ray, plane, screen), so the session, HUD and view code that read a camera work unchanged. The camera sits at the
+// player's eyes; yaw uses ShooterCam's convention (0 looks north, -z); pitch is up/down (positive looks up).
+export class FirstPersonCam {
+  constructor() {
+    this.yaw = 0; this.pitch = 0; this.fov = 75 * Math.PI / 180; this.zoom = 1;
+    this.tx = 0; this.ty = 0; this.tz = 0; this.w = 1; this.h = 1; this.shake = 0;
+    this.eyeH = FP_EYE; this.eyeNow = FP_EYE; this.bob = 0; this.bobAmt = 0; this.kick = 0;
+    this.fp = true; this.near = 0.2; this.far = 900;   // (the body keeps the eye 0.95 from any wall: the near plane never reaches one)
+  }
+  setSize(w, h) { this.w = w; this.h = h; }
+  forward() { return [-Math.sin(this.yaw), -Math.cos(this.yaw)]; }
+  right() { return [Math.cos(this.yaw), -Math.sin(this.yaw)]; }
+  // the full 3D look direction
+  dir() { const cp = Math.cos(this.pitch); return [-Math.sin(this.yaw) * cp, Math.sin(this.pitch), -Math.cos(this.yaw) * cp]; }
+  // first person: the camera is locked to the body (no smoothing), only the eye height eases (ducking under low floors)
+  follow(x, y, z, dt, snap = false) { this.tx = x; this.ty = y; this.tz = z; if (snap) this.eyeNow = this.eyeH; }
+  look(dx, dy) {
+    this.yaw -= dx; this.pitch = Math.max(-1.45, Math.min(1.45, this.pitch - dy));
+  }
+  compute(t = 0, dt = 1 / 60) {
+    this.eyeNow += (this.eyeH - this.eyeNow) * Math.min(1, dt * 12);
+    let sy = 0, sp = 0;
+    if (this.shake > 0.001) { sy = Math.sin(t * 73) * this.shake * 0.012; sp = Math.cos(t * 61) * this.shake * 0.012; }
+    const bob = Math.sin(this.bob * 2) * 0.06 * this.bobAmt, sway = Math.cos(this.bob) * 0.04 * this.bobAmt;
+    const yaw = this.yaw + sy, pitch = Math.max(-1.5, Math.min(1.5, this.pitch + sp + this.kick)), cp = Math.cos(pitch);
+    const d = [-Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp], r = [Math.cos(yaw), 0, -Math.sin(yaw)];
+    this.eye = [this.tx + r[0] * sway, this.ty + this.eyeNow + bob, this.tz + r[2] * sway];
+    this.look3 = d;
+    this.view = lookAt(this.eye, [this.eye[0] + d[0], this.eye[1] + d[1], this.eye[2] + d[2]], [0, 1, 0]);
+    const fov = this.fov * this.zoom, a = this.w / this.h;
+    this.proj = perspective(fov, a, this.near, this.far);
+    this.vp = mul(this.proj, this.view);
+    this.ivp = invert(this.vp);
+    // the hands and the held item: their own projection (a fixed field of view and a very close near plane), drawn
+    // after the world with a cleared depth buffer, so they never poke into a wall you stand against
+    this.vmVP = mul(perspective(70 * Math.PI / 180, a, 0.01, 12), this.view);
+  }
+  center() { return this.ray(this.w / 2, this.h / 2); }
+  ray(sx, sy) { return ShooterCam.prototype.ray.call(this, sx, sy); }
+  plane(ray, h) { return ShooterCam.prototype.plane.call(this, ray, h); }
+  screen(x, y, z) { return ShooterCam.prototype.screen.call(this, x, y, z); }
+}
+export const FP_EYE = 3.25;   // eye height above the feet (the characters are about 4 units tall)

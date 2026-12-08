@@ -234,7 +234,12 @@ export class SurvHud extends Hud {
     const mark = (x, z, cls, label) => {
       const p = ses.cam.screen(x, 4.5, z), d = Math.hypot(x - P.x, z - P.z);
       let sx = p.x, sy = p.y, edge = false;
-      if (!p.vis || sx < 30 || sy < 30 || sx > innerWidth - 30 || sy > innerHeight - 30) {
+      if (ses.cam.fp && (!p.vis || sx < 30 || sy < 30 || sx > innerWidth - 30 || sy > innerHeight - 30)) {
+        // 3e, first person: off screen, pin to the edge like a compass (straight ahead = top, behind = bottom)
+        const yw = ses.cam.yaw, vx = x - P.x, vz = z - P.z, rx = vx * Math.cos(yw) - vz * Math.sin(yw), fz = -vx * Math.sin(yw) - vz * Math.cos(yw);
+        const a = Math.atan2(rx, fz), dx = Math.sin(a), dy = -Math.cos(a);
+        const t = Math.min((innerWidth / 2 - 40) / Math.abs(dx || 1e-6), (innerHeight / 2 - 40) / Math.abs(dy || 1e-6)); sx = innerWidth / 2 + dx * t; sy = innerHeight / 2 + dy * t; edge = true;
+      } else if (!p.vis || sx < 30 || sy < 30 || sx > innerWidth - 30 || sy > innerHeight - 30) {
         // off screen: pin to the edge in the right direction
         const c = ses.cam.screen(P.x, 0, P.z); let dx = p.vis ? sx - c.x : -(sx - c.x), dy = p.vis ? sy - c.y : -(sy - c.y); const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
         const t = Math.min((innerWidth / 2 - 40) / Math.abs(dx || 1e-6), (innerHeight / 2 - 40) / Math.abs(dy || 1e-6)); sx = innerWidth / 2 + dx * t; sy = innerHeight / 2 + dy * t; edge = true;
@@ -257,10 +262,14 @@ export class SurvHud extends Hud {
     }
     if (tags !== L.tags) { E.labels.innerHTML = tags; L.tags = tags; }
     set('dn', P.down ? `DOWN — ${W.players.size > 1 ? 'a teammate can revive you with E' : 'hold on'} (${Math.max(0, Math.ceil(P.bleed || 0))}s)` + (P.revT > 0 ? ` · being revived ${Math.round(P.revT * 100)}%` : '') : '', v => { s.down.textContent = v; s.down.classList.toggle('hidden', !v); });
-    // cursor: a single dot
-    E.cursor.classList.toggle('hidden', this.app.screen !== null);
-    E.cursor.style.transform = `translate(${inp.mx}px, ${inp.my}px)`;
-    E.cursor.style.setProperty('--gap', '0px');
+    // cursor: a single dot. 3e: in first person, a crosshair fixed at the centre of the screen (it opens up as you
+    // fire and move); the free cursor comes back only while a panel is open
+    const menu = !!(ses.ui && ses.ui !== 'pass' && ses.ui !== 'build'), fp = !!ses.cam.fp && !menu;
+    this.spread = Math.max(0, (this.spread || 0) - dt * 3);
+    E.cursor.classList.toggle('hidden', this.app.screen !== null || !!(fp && (P.dead || P.down)));
+    E.cursor.classList.toggle('fp', fp); E.cursor.classList.toggle('dotmode', !fp);
+    E.cursor.style.transform = fp ? `translate(${innerWidth / 2}px, ${innerHeight / 2}px)` : `translate(${inp.mx}px, ${inp.my}px)`;
+    E.cursor.style.setProperty('--gap', fp ? (4 + Math.min(1.5, this.spread) * 10 + Math.min(1, P.moved || 0) * 4).toFixed(1) + 'px' : '0px');
     E.cursor.classList.toggle('onz', !!ses.aimOnZombie); E.cursor.classList.toggle('head', false);
     E.cursor.classList.toggle('menu', !!(ses.ui && ses.ui !== 'pass' && ses.ui !== 'build'));
     // open panels follow the game (chest contents, craft progress, the pass ticking)

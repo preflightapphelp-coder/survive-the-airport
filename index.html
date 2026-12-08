@@ -130,7 +130,7 @@
     <label class="rng">Music volume <input type="range" id="sMusic" min="0" max="1" step="0.05"><output></output></label>
     <label class="rng">Effects volume <input type="range" id="sSfx" min="0" max="1" step="0.05"><output></output></label>
     <label class="rng">Mouse sensitivity <input type="range" id="sSens" min="0.3" max="3" step="0.05"><output></output></label>
-    <label class="rng">Camera distance <input type="range" id="sCam" min="0.75" max="1.35" step="0.05"><output></output></label>
+    <label class="rng">Field of view <input type="range" id="sFov" min="60" max="100" step="1"><output></output></label>
     <label class="chk"><input type="checkbox" id="sIntro"> Play the opening cutscene when a new survival game starts</label>
     <label class="chk"><input type="checkbox" id="sShadows"> Shadows</label>
     <label class="chk"><input type="checkbox" id="sFps"> Show FPS</label>
@@ -149,17 +149,19 @@
       <div><kbd>B</kbd><span>Boarding pass: health, hunger, thirst, stamina, days survived</span></div>
       <div><kbd>C</kbd><kbd>X</kbd><kbd>K</kbd><kbd>M</kbd><span>Crafting · Build mode (R rotates) · Skill tree · Map</span></div>
       <div><kbd>L</kbd><kbd>V</kbd><span>Flashlight · Quick melee</span></div>
+      <div><kbd>Mouse</kbd><span>Survival is first person: the mouse looks around; you shoot, swing and throw at the centre crosshair. W moves the way you look</span></div>
+      <div><kbd>Pad</kbd><span>Survival with a gamepad: left stick move · right stick look · RT fire · LT aim · A jump · X use · B reload · Y suitcase · LB/RB switch item · R3 melee. On a touch screen: left thumb moves, drag on the right to look, buttons for the rest</span></div>
       <div class="ch">Both modes</div>
-      <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>Move: W is always up the screen (away from the camera), S toward it, A/D sideways</span></div>
-      <div><kbd>Mouse</kbd><span>Aim: your survivor faces and shoots wherever the crosshair is</span></div>
+      <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>Rounds: move (W is always up the screen, away from the camera; A/D sideways). Survival: move relative to where you look</span></div>
+      <div><kbd>Mouse</kbd><span>Rounds: aim — your survivor faces and shoots wherever the crosshair is</span></div>
       <div><kbd>Left click</kbd><span>Shoot</span></div>
-      <div><kbd>Right click</kbd><span>Aim down sights: tighter spread, view looks further ahead (scoped guns more)</span></div>
+      <div><kbd>Right click</kbd><span>Aim down sights: tighter spread (Rounds: the view looks further ahead; Survival: the view zooms in)</span></div>
       <div><kbd>R</kbd><span>Reload</span></div>
       <div><kbd>Shift</kbd><span>Sprint (uses stamina; you can't shoot while sprinting)</span></div>
       <div><kbd>E</kbd><span>Rounds: open doors, buy wall guns, shop, hold to revive a teammate</span></div>
       <div><kbd>1</kbd><kbd>2</kbd><kbd>V</kbd><kbd>G</kbd><span>Rounds: switch weapons · melee · throw a grenade</span></div>
       <div><kbd>Space</kbd><span>Jump</span></div>
-      <div><kbd>Middle mouse</kbd><span>Hold and drag to turn the camera (W still means "away from the camera")</span></div>
+      <div><kbd>Middle mouse</kbd><span>Rounds: hold and drag to turn the camera (W still means "away from the camera")</span></div>
       <div><kbd>Esc</kbd><span>Pause menu</span></div>
     </div>
   </div>

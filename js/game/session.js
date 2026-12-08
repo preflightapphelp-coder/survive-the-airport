@@ -379,7 +379,9 @@ export class Session {
         }
         const P = W.players.get(e.by), isMe = e.by === me;
         const yaw = P ? P.yaw : 0, px = P ? P.x : e.o[0], pz = P ? P.z : e.o[2];
-        const mz = [px + Math.sin(yaw) * 2.9 + Math.cos(yaw) * 0.3, e.o[1] + 0.05, pz + Math.cos(yaw) * 2.9 - Math.sin(yaw) * 0.3];
+        // (3e: a first-person shot leaves from the eye; its tracer starts at the gun in your hands, or at the shooter's gun)
+        const fpm = isMe && this.fpMuzzle ? this.fpMuzzle() : null, my = P && this.survival ? (P.y || 0) + MUZZLE_Y : e.o[1];
+        const mz = fpm || [px + Math.sin(yaw) * 2.9 + Math.cos(yaw) * 0.3, my + 0.05, pz + Math.cos(yaw) * 2.9 - Math.sin(yaw) * 0.3];
         for (const end of e.ends) fx.line(mz, end, 0.06);
         fx.add('muzzle', mz[0], mz[1], mz[2], 0, 0, 0, 0.05);
         fx.burst('spark', mz[0], mz[1], mz[2], 3, 6, 0.08);

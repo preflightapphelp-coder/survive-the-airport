@@ -357,7 +357,7 @@ export class View {
     const inB = me && !opts.menu ? buildingAt(this.M, me.x, me.z) : null;
     const cx = cam.tx, cz = cam.tz, cullR = opts.menu ? 1e9 : (opts.cullR || 330), shR = 120;
     for (const c of this.static) {
-      if (c.part === 'hi' && inB && inB.id === c.cut) continue;
+      if (c.part === 'hi' && inB && inB.id === c.cut && !opts.fp) continue;   // (first person keeps the roof over your head)
       const dx = Math.max(c.x0 - cx, 0, cx - c.x1), dz = Math.max(c.z0 - cz, 0, cz - c.z1), d = Math.hypot(dx, dz);
       if (d > cullR) continue;
       if (opts.ground && c.key === 'ground') { items.push({ mesh: opts.ground, m: c.m, shadow: true, blanket: false }); continue; }   // the cutscene's layered copy
@@ -367,6 +367,7 @@ export class View {
     items.push({ mesh: this.wallbuys.mesh, m: this.wallbuys.m });
     this.planeItems(items, opts.plane || {});
     if (opts.extra) for (const it of opts.extra) items.push(it);
+    if (opts.vm) for (const it of opts.vm) items.push(it);   // 3e: first-person hands (renderer draws them last)
     items.push({ mesh: this.decalMesh, m: trs(), shadow: false });
     for (const d of this.M.doors) {
       if (d.open) { d.t = Math.min(1.2, d.t + dt); if (d.t >= 1.2) continue; }
@@ -377,7 +378,7 @@ export class View {
     for (const z of world.zombies) {
       const pos = this.interp(z, world.authority);
       if (Math.abs(pos.x - fx) > 130 || Math.abs(pos.z - fz) > 130) continue;
-      this.drawZombie(items, z, pos, t);
+      this.drawZombie(items, z, pos, t, !!opts.fp);   // 3e: no x-ray zombie silhouettes in first person
     }
     // players
     for (const p of world.players.values()) {
@@ -425,6 +426,7 @@ export class View {
       night: 0.5, lights: 0.45, dusk: 0.12, lamps, lampK, particles: parts,
     };
     if (opts.light) Object.assign(F, opts.light);
+    if (opts.fp && cam.vmVP) { F.vmVP = cam.vmVP; F.focus = [cam.eye[0], 0, cam.eye[2]]; }
     if (opts.lamps) { F.lamps = opts.lamps.data; F.lampK = opts.lamps.k; }
     if (opts.logDepth) { F.logDepth = true; F.logFar = opts.logFar; F.shadowSlope = opts.shadowSlope || 0; }   // cutscene only
     if (opts.shadowExt) F.lightVP = snapShadow(mul(ortho(-opts.shadowExt, opts.shadowExt, -opts.shadowExt, opts.shadowExt, 100, 1100), L), R.shadowSize || 2048);

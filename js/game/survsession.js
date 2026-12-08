@@ -10,6 +10,8 @@ import { rayZombie, PLAYER_R, MUZZLE_Y, ZOMBIE_R, turnTo } from './world.js';
 import { WEAPONS } from './defs.js';
 import { ITEMS, MELEE, PIECES, PIECE_ORDER, RECIPES, CONTAINER_NAMES, SKILLS, NPCS } from './items.js';
 import { zoneAt } from './map.js';
+import { ViewModel } from './viewmodel.js';
+import { FP_EYE } from './camera.js';
 
 export const SAVE_KEY = 'sta:save';
 const WALK = 9.5, SPRINT = 1.55, GRAV = 34, REACH = 3.4, NET_IN_HZ = 12, SNAP_HZ = 10, ME_HZ = 4;
@@ -22,6 +24,8 @@ export function clearSave() { try { localStorage.removeItem(SAVE_KEY); } catch (
 export class SurvSession extends Session {
   constructor(app, o) {
     super(app, { mode: o.mode || 'solo', room: o.room, local: !!o.local, name: o.name, av: o.av, id: o.id, survival: true });
+    // build 3e: Survival is first person: its own camera at your eyes, and your arms and held item on screen
+    this.cam = app.fpCam; this.cam.pitch = 0; this.cam.shake = 0; this.vm = new ViewModel(app.view); this.lastDt = 1 / 60;
     const W = this.world, P = this.me;
     this.survival = true; this.ui = null; this.build = null; this.searchT = 0; this.searchOn = null; this.craftJob = null;
     this.saveT = 20; this.hotbarT = 3; this.tips = []; this.missionPin = null; this.sleepFade = 0; this.meT = 0; this.slowT = 0;
@@ -59,6 +63,7 @@ export class SurvSession extends Session {
       this.save();
     }
     this.aimPt = [P.x + Math.sin(P.yaw) * 10, MUZZLE_Y, P.z + Math.cos(P.yaw) * 10];
+    this.cam.yaw = (P.yaw || 0) - Math.PI; this.cam.follow(P.x, P.y || 0, P.z, 1, true);   // look the way you face
     P.stamina = 1; this.view.fx.p.length = 0;
     if (this.mode === 'host') this.hud.toast(`Room code ${this.room}: friends join with Co-op → Join`, 'good');
   }
@@ -86,7 +91,7 @@ export class SurvSession extends Session {
     switch (a) {
       case 'shot': { const [uid, o, dirs] = v, x = it(uid), D = x && ITEMS[x.id]; if (!D || !D.gun || x.mag <= 0 || !Array.isArray(dirs)) return; x.mag--; P.shotT = 0.09; W.resolveShot(P, o, dirs.slice(0, 12), D.gun); W.noise(P.x, P.z, D.gun === 'pistol' ? 55 : 80); return; }
       case 'reload': { const x = it(v[0]), D = x && ITEMS[x.id]; if (!D || !D.gun) return; const take = Math.min(WEAPONS[D.gun].mag - x.mag, W.count(P, D.ammo)); if (take > 0) { W.removeItem(P, D.ammo, take); x.mag += take; } return; }
-      case 'melee': { const M = MELEE[v[0]] || MELEE.fists; P.yaw = +v[1] || P.yaw; P.swingT = 0.35; W.meleeWith(P, M); return; }
+      case 'melee': { const M = MELEE[v[0]] || MELEE.fists; P.yaw = +v[1] || P.yaw; P.swingT = 0.35; const ok = (a) => Array.isArray(a) && a.length === 3 && a.every(Number.isFinite); W.meleeWith(P, M, ok(v[2]) ? v[2] : null, ok(v[3]) ? v[3] : null); return; }
       case 'throw': { const [uid, o, vel] = v, x = it(uid), D = x && ITEMS[x.id]; if (!D || !D.throw) return; P.swingT = 0.35; W.throwItem(P, D.throw, o, vel); x.n--; if (x.n <= 0) W.dropStack(P, x); return; }
       case 'use': {
         const x = it(v[0]); if (!x) return; const D = ITEMS[x.id];
@@ -286,15 +291,21 @@ export class SurvSession extends Session {
     const evs = this.authority ? W.ev.splice(0) : [];
     for (const e of evs) { this.onEvent(e, false); if (this.mode === 'host') this.outbox.push(e); }
     if (this.mode !== 'solo') this.netTick(dt);
-    // camera
-    const ads = P.ads && !P.dead && this.heldKind().kind === 'gun';
-    const lead = ads ? 0.22 : 0.1, maxL = ads ? 12 : 6;
-    let lx = (this.aimPt[0] - P.x) * lead, lz = (this.aimPt[2] - P.z) * lead; const ll = Math.hypot(lx, lz); if (ll > maxL) { lx *= maxL / ll; lz *= maxL / ll; }
-    this.leadX = (this.leadX || 0) + (lx - (this.leadX || 0)) * Math.min(1, dt * 4); this.leadZ = (this.leadZ || 0) + (lz - (this.leadZ || 0)) * Math.min(1, dt * 4);
-    this.cam.follow(P.x + this.leadX, 0, P.z + this.leadZ, dt);
-    const zt = this.build ? 1.12 : ads ? 0.92 : 1;
-    this.cam.zoom += (zt * (this.app.settings.camDist || 1) - this.cam.zoom) * Math.min(1, dt * 5);
-    this.cam.shake = Math.max(0, this.cam.shake - dt * 3);
+    // camera (3e: first person, at your eyes)
+    this.lastDt = dt;
+    const cam = this.cam, ads = P.ads && !P.dead && this.heldKind().kind === 'gun';
+    cam.follow(P.x, P.y || 0, P.z, dt);
+    cam.eyeH = P.dead ? 0.7 : P.down ? 1.0 : this.eyeRoom(P);
+    cam.fov = (this.app.settings.fov || 75) * Math.PI / 180;
+    cam.zoom += ((ads ? 0.72 : 1) - cam.zoom) * Math.min(1, dt * 10);
+    const grounded = !P.dead && !P.down && Math.abs((P.vy || 0)) < 0.01;
+    cam.bob = P.walkPh || 0; cam.bobAmt += ((grounded ? Math.min(1, P.moved || 0) * (P.sprint ? 1.4 : 1) * (ads ? 0.3 : 1) : 0) - cam.bobAmt) * Math.min(1, dt * 8);
+    cam.kick = Math.max(0, P.shotT || 0) / 0.09 * 0.012 * (1 + (this.kickK || 0));
+    cam.shake = Math.max(0, cam.shake - dt * 3);
+    // the mouse turns the camera unless a panel (other than the boarding pass) is open; then it is a cursor again
+    const look = this.app.screen === null && !(this.ui && this.ui !== 'pass' && this.ui !== 'build') && !P.dead;
+    if (!look && this.inp.fpLook) { this.inp.mx = innerWidth / 2; this.inp.my = innerHeight / 2; }
+    this.inp.fpLook = look;
     this.snd.listener = { x: P.x, z: P.z, yaw: this.cam.yaw };
     const hunting = W.zombies.filter(z => !z.dead && (this.authority ? (z.state === 'chase' || z.state === 'horde') : true) && Math.hypot(z.x - P.x, z.z - P.z) < (this.authority ? 50 : 30)).length;
     this.snd.setIntensity(Math.min(1, (W.night ? 0.25 : 0) + hunting / 10));
@@ -335,7 +346,21 @@ export class SurvSession extends Session {
   }
   drawOpts() {
     const { light, lamps } = this.lighting();
-    return { light, lamps, surv: { me: this.me, ghost: this.build && this.build.g ? this.build.g : null }, shadows: this.app.settings.shadows && light.night < 0.7 };
+    return { light, lamps, surv: { me: this.me, ghost: this.build && this.build.g ? this.build.g : null }, shadows: this.app.settings.shadows && light.night < 0.7,
+      fp: true, hideMe: true, vm: this.app.screen === null || this.app.screen === 'pause' ? this.vm.items(this, this.cam, this.lastDt) : [] };
+  }
+  // 3e: where your own tracers start (the muzzle of the gun in your hands)
+  fpMuzzle() { return this.vm.muzzle; }
+  // 3e: how high your eyes can be here: lower under an upper floor or a watch platform, so the camera never pokes
+  // through a ceiling (the characters are taller than the base's storeys)
+  eyeRoom(P) {
+    const y = P.y || 0, x = P.x, z = P.z; let ceil = Infinity;
+    for (const c of this.M.colliders) {
+      if (c.off || c.y0 === undefined || c.y0 <= y + 0.5) continue;
+      if (x < c.x0 - 0.35 || x > c.x1 + 0.35 || z < c.z0 - 0.35 || z > c.z1 + 0.35) continue;
+      ceil = Math.min(ceil, c.y0);
+    }
+    return Math.max(1.2, Math.min(FP_EYE, ceil - y - 0.3));
   }
 
   // ------------------------------------------------------------------ the local player
@@ -344,17 +369,18 @@ export class SurvSession extends Session {
     if (this.lockT > 0) { this.lockT -= dt; P.vx = P.vz = 0; P.moved = 0; return; }
     const ui = this.ui, frozen = ui && ui !== 'pass';
     P.shotT = Math.max(0, P.shotT - dt); P.meleeT = Math.max(0, P.meleeT - dt); P.swingT = Math.max(0, (P.swingT || 0) - dt);
-    if (inp.btn[1] && inp.dragX) cam.yaw -= inp.dragX * 0.005;
     this.menuKeys();
-    // ---- aim
-    const ray = cam.ray(inp.mx, inp.my);
+    // ---- look (3e: mouse, touch or right stick turn your head; you face where you look) and aim (the crosshair)
+    if (inp.fpLook) { const k = 0.0022 * (cam.zoom < 0.95 ? 0.75 : 1); cam.look(inp.lookX * k, inp.lookY * k); }
+    cam.follow(P.x, P.y || 0, P.z, dt); cam.compute(this.clock, dt);
+    const ray = cam.center();
     let best = null;
     for (const z of W.zombies) { if (z.dead) continue; const h = rayZombie(ray.o, ray.d, z, 2000); if (h && (!best || h.t < best.t)) best = h; }
     let aim;
     if (best) aim = [ray.o[0] + ray.d[0] * best.t, ray.o[1] + ray.d[1] * best.t, ray.o[2] + ray.d[2] * best.t];
     else { const g = cam.plane(ray, 1.4) || [P.x + Math.sin(P.yaw) * 10, 1.4, P.z + Math.cos(P.yaw) * 10]; aim = [g[0], MUZZLE_Y + P.y, g[2]]; }
-    this.aimPt = aim; this.ground = cam.plane(ray, 0); this.aimOnZombie = best;
-    if (!frozen) { const ax = aim[0] - P.x, az = aim[2] - P.z; if (Math.hypot(ax, az) > 0.6) P.yaw = turnTo(P.yaw, Math.atan2(ax, az), dt * 30); }
+    this.aimPt = aim; this.ground = cam.plane(ray, 0); this.aimOnZombie = best; this.aimRay = ray;
+    if (!frozen) P.yaw = cam.yaw + Math.PI;
     // ---- movement
     const mvIn = frozen ? { x: 0, y: 0 } : inp.moveAxis();
     const f = cam.forward(), r = cam.right();
@@ -425,10 +451,9 @@ export class SurvSession extends Session {
       if (trigger && P.fireCd <= 0 && P.reloadT <= 0) {
         if (it.mag > 0) {
           this.fireBuf = 0; P.fireCd = 60 / WD.rpm; P.shotT = 0.09;
-          const o = [P.x, MUZZLE_Y + P.y, P.z];
-          let d0 = [this.aimPt[0] - o[0], this.aimPt[1] - o[1], this.aimPt[2] - o[2]];
-          if (Math.hypot(d0[0], d0[2]) < 1.5) d0 = [Math.sin(P.yaw), 0, Math.cos(P.yaw)];
-          const l = Math.hypot(...d0); d0 = d0.map(v => v / l);
+          // 3e: the shot leaves from your eye along the crosshair
+          const o = this.cam.eye.slice(), d0 = this.aimRay.d.slice();
+          this.kickK = WD.shake || 0;
           const spread = (P.ads ? WD.adsSpread : WD.spread) * (moving ? 1.3 : 1);
           const dirs = []; for (let i = 0; i < (WD.pellets || 1); i++) dirs.push(jitter(d0, spread));
           this.cam.shake = Math.min(1.2, this.cam.shake + WD.shake * 0.35); this.hud.spreadKick(WD.shake);
@@ -442,10 +467,10 @@ export class SurvSession extends Session {
     }
     if (hk.kind === 'throw') {
       if (this.fireBuf > 0 && P.fireCd <= 0) {
-        const it = hk.it, aim = this.aimPt;
-        const tx = aim[0] - P.x, tz = aim[2] - P.z, dist = Math.min(30, Math.max(4, Math.hypot(tx, tz))), ang = Math.atan2(tx, tz);
-        const T = 0.45 + dist / 30 * 0.55, o = [P.x + Math.sin(ang) * 1.2, 3.2 + P.y, P.z + Math.cos(ang) * 1.2];
-        const v = [Math.sin(ang) * dist / T, (0.3 - o[1]) / T + 0.5 * 38 * T, Math.cos(ang) * dist / T];
+        // 3e: thrown from your hand along the crosshair, with a little loft
+        const it = hk.it, d = this.aimRay.d, e = this.cam.eye;
+        const o = [e[0] + d[0] * 1.1, e[1] - 0.3 + d[1] * 1.1, e[2] + d[2] * 1.1], sp = 24;
+        const v = [d[0] * sp, d[1] * sp + 6, d[2] * sp];
         P.fireCd = 0.7; P.swingT = 0.35; this.fireBuf = 0;
         this.act('throw', it.uid, o.map(r2), v.map(r2));
         if (!this.authority) this.snd.thrown();
@@ -457,7 +482,7 @@ export class SurvSession extends Session {
       if (P.stamina < Wm.stam * 0.5) { this.hud.toast('Too tired to swing', 'bad'); this.fireBuf = 0; return; }
       P.stamina = Math.max(0, P.stamina - Wm.stam); this.stamRest = 0;
       P.meleeT = Wm.cd * (P.stamina < 0.15 ? 1.5 : 1); P.swingT = 0.35; this.fireBuf = 0;
-      this.act('melee', hk.mkey, r2(P.yaw));
+      this.act('melee', hk.mkey, r2(P.yaw), this.cam.eye.map(r2), this.aimRay.d.map(r3));   // 3e: aimed from the camera
       if (!this.authority) this.snd.melee(false);
     }
     if (hk.kind === 'use' && this.fireBuf > 0) { this.fireBuf = 0; this.useItem(hk.it); }
@@ -482,7 +507,7 @@ export class SurvSession extends Session {
     for (let i = 0; i < 9; i++) if (inp.pressed('Digit' + (i + 1))) { B.i = i; this.hud.refresh(this); }
     if (inp.pressed('Digit0')) { B.i = 9; this.hud.refresh(this); }
     if (inp.pressed('KeyR')) { B.rot = (B.rot + 1) % 4; this.snd.click(); }
-    const type = PIECE_ORDER[B.i], lv = W.levelFor(P, type), g = (lv ? this.cam.plane(this.cam.ray(this.inp.mx, this.inp.my), 2.4) : this.ground) || [P.x, 0, P.z];
+    const type = PIECE_ORDER[B.i], lv = W.levelFor(P, type), g = (lv ? this.cam.plane(this.cam.center(), 2.4) : this.ground) || [P.x + Math.sin(P.yaw) * 4, 0, P.z + Math.cos(P.yaw) * 4];
     let gx = g[0], gz = g[2];
     const dx = gx - P.x, dz = gz - P.z, dl = Math.hypot(dx, dz); if (dl > 8.5) { gx = P.x + dx / dl * 8.5; gz = P.z + dz / dl * 8.5; }
     const D = PIECES[type], snap = D.w >= 4 ? 2 : 1;

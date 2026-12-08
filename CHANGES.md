@@ -1,3 +1,80 @@
+# Survive the Airport: build 3e (first-person Survival), built on 3d
+
+Survival is now played in first person. Rounds keeps its third-person camera, because its camera controls are
+separate from Survival's. Saves, co-op/net, base life, the HUD, the suitcase and the boarding pass work as before.
+
+## Camera and controls
+- **Camera.** It sits at your eyes, 3.25 units up. Under an upper floor or a watch platform it ducks below the ceiling,
+  because the characters are taller than the base's storeys. Lying downed or dead, it sits low.
+- **Look.**
+  - **Mouse:** looks around while the pointer is captured.
+  - **Touch screens:** drag on the right half of the screen.
+  - **Gamepad:** right stick.
+- **Move.**
+  - **Keyboard:** WASD moves relative to where you look.
+  - **Touch screens:** an on-screen joystick on the left.
+  - **Gamepad:** left stick.
+  - Your body always faces where you look.
+- **Gamepad buttons.** RT fire · LT aim · A jump · X use · B reload · Y suitcase · LB/RB switch item · Start pause ·
+  Back pass · L3 sprint · R3 melee.
+- **Touch buttons.** Fire, aim, jump, use, reload, swing, next item, suitcase and boarding pass.
+- **Crosshair.** A crosshair is fixed at the centre of the screen. It opens a little as you fire and move.
+- **Panels.** The suitcase, crafting and other panels free the cursor while they are open. The boarding pass keeps
+  mouse look.
+- **Aim down sights.** It zooms the view in (×0.72) and steadies the hands.
+
+## Aiming, melee and throwing come from the camera
+- **Shots.** Shots leave from your eye along the crosshair, including up and down. Tracers start at the muzzle of the
+  gun in your hands.
+- **Melee.** A swing hits whatever the crosshair is on. Its arc is measured in 3D from your eye, so you can hit a
+  crawler at your feet by looking down. The swing still has the same range.
+- **Throwing.** Throwables leave your hand along the crosshair, with a little loft.
+- **Build mode.** The ghost piece sits where the crosshair meets the ground, up to 8.5 units away as before.
+
+## On screen
+- **Arms.** Your own arms, in your shirt and skin colours, hold the current gun, melee weapon, tool, light or
+  throwable, or show bare fists.
+- **Animations.** Recoil on each shot; a reload dip with the other hand going to the magazine; a wind-up and chop for
+  melee; a punch for fists; a wind-up and throw; a walk bob; a little sway as you turn; and the new item rising into
+  view when you switch.
+- **No clipping.** The hands are drawn last with their own projection, so they never cut into a wall you stand
+  against. The camera's near plane (0.2) is well inside the body's collision radius (0.95), so the view never passes
+  through walls.
+- **Bodies.** Your own body is hidden from your own camera. Co-op partners still see each other's full character
+  models, name tags and silhouettes.
+- **Roofs.** The roof over your head is no longer cut away indoors. The top-down view needed that; first person does
+  not.
+- **Zombies through walls.** In first person, zombies are no longer drawn as red silhouettes through walls.
+  Teammates and survivors still are.
+- **Markers.** Mission, survivor and bed markers that are off screen sit on the screen edge like a compass.
+
+## Settings
+- **Camera distance → Field of view.** The "Camera distance" slider is now "Field of view" (60–100°, default 75°) for
+  first person.
+- **Rounds.** Rounds keeps whatever camera distance was saved before (default 1×). It just has no slider any more.
+
+## Files
+- **New:**
+  - `js/game/viewmodel.js`
+  - `js/game/touch.js`
+  - `tests/fp.mjs`
+  - `tests/touch.mjs`
+  - `tests/pad.mjs`
+- **Changed:**
+  - `js/game/camera.js` (the new `FirstPersonCam`)
+  - `js/game/input.js` (mouse look, gamepad, joystick)
+  - `js/game/survsession.js` (look, aim, shots, melee, throw, build, eye height)
+  - `js/game/survival.js` (melee from the camera)
+  - `js/game/view.js` (first-person drawing options)
+  - `js/engine/renderer.js` (the hands pass)
+  - `js/game/survhud.js` (crosshair, markers)
+  - `js/game/session.js` (tracers start at the first-person muzzle)
+  - `js/main.js`
+  - `index.html` (settings, controls help)
+  - `css/style.css`
+
+---
+
 # Survive the Airport: build 3d (plane models), built on 3c
 
 Only the plane models changed, plus the plane collision boxes that go with them. Survival, base life, co-op/net,

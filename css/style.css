@@ -333,3 +333,19 @@ body.cinema, body.cinema canvas#gl { cursor: none; }
 .snet { position: absolute; left: 20px; top: 16px; font-size: 12px; font-weight: 800; background: rgba(10, 8, 8, .55); padding: 4px 10px; border-radius: 7px; border: 1px solid rgba(99, 196, 110, .5); }
 .snet.warn { border-color: rgba(224, 57, 44, .7); }
 #labels .tag .hpb i { background: #63C46E; }
+/* ---------------- build 3e: first person (Survival) */
+.cursor.fp .l { display: block; }
+.cursor.fp .t, .cursor.fp .b { height: 7px; } .cursor.fp .lft, .cursor.fp .rgt { width: 7px; }
+.cursor.fp .t { top: calc(-1 * var(--gap) - 7px); } .cursor.fp .lft { left: calc(-1 * var(--gap) - 7px); }
+.cursor.fp .dot { width: 3px; height: 3px; left: -1.5px; top: -1.5px; border-radius: 50%; }
+.cursor.fp.menu .l { display: none; }
+/* touch controls */
+#touch { position: fixed; inset: 0; z-index: 35; pointer-events: none; user-select: none; -webkit-user-select: none; }
+#touch.hidden { display: none; }
+#touch .tstick { position: absolute; left: 40px; bottom: 60px; width: 120px; height: 120px; border-radius: 50%; border: 2px solid rgba(255,255,255,.35); background: rgba(0,0,0,.18); }
+#touch .tstick.live { bottom: auto; }
+#touch .tknob { position: absolute; left: 35px; top: 35px; width: 50px; height: 50px; border-radius: 50%; background: rgba(255,255,255,.45); }
+#touch .tbtns { position: absolute; right: 14px; bottom: 18px; display: grid; grid-template-columns: repeat(3, 62px); gap: 8px; }
+#touch button { pointer-events: auto; height: 50px; border-radius: 12px; background: rgba(20,20,26,.5); border: 2px solid rgba(255,255,255,.35); color: #fff; font-size: 11px; font-weight: 800; letter-spacing: .5px; touch-action: none; }
+#touch button.big { background: rgba(190,50,40,.6); }
+#touch button.down { background: rgba(255,255,255,.4); }

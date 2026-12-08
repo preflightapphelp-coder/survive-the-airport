@@ -2,7 +2,7 @@
 // hear and see you, night hordes that go for you and your base, looting with loot tables by area danger, inventory,
 // crafting, building (structures with health that zombies break), survivors with mission chains who can join your base,
 // XP and the skill tree, and a save that holds all of it.
-import { World, newPlayer, turnTo, PLAYER_R, ZOMBIE_R } from './world.js';
+import { World, newPlayer, turnTo, PLAYER_R, ZOMBIE_R, rayZombie } from './world.js';
 export { newPlayer };
 import { ITEMS, MELEE, LOOT, SEARCH_TIME, PIECES, RECIPES, SKILLS, SKILL_BRANCHES, NPCS, xpForLevel, START_ITEMS, LEVEL_H } from './items.js';
 import { BaseNav, BASE_INF } from './basenav.js';
@@ -619,13 +619,23 @@ export class SurvivalWorld extends World {
   }
   checkOver() { }
   // ---------------------------------------------------------------- melee and throwables
-  meleeWith(P, W) {
+  // build 3e: o/d (the first-person camera's eye and look direction) aim the swing: whatever the crosshair is on is hit,
+  // and the arc is measured in 3D from the eye (so you can hit a crawler at your feet by looking down)
+  meleeWith(P, W, o = null, d = null) {
     const S = skillStats(P); let n = 0;
-    const fx = Math.sin(P.yaw), fz = Math.cos(P.yaw);
-    const zs = this.zombies.filter(z => !z.dead && Math.abs((z.y || 0) - (P.y || 0)) < 1.6).map(z => ({ z, d: Math.hypot(z.x - P.x, z.z - P.z) })).filter(o => o.d < W.range * (o.z.brute ? 1.2 : 1)).sort((a, b) => a.d - b.d);
-    for (const { z, d } of zs) {
-      const dot = ((z.x - P.x) * fx + (z.z - P.z) * fz) / (d || 1);
-      if (dot < Math.cos(W.arc)) continue;
+    let fx = Math.sin(P.yaw), fz = Math.cos(P.yaw);
+    if (d) { const l = Math.hypot(d[0], d[2]); if (l > 0.05) { fx = d[0] / l; fz = d[2] / l; } }
+    const zs = this.zombies.filter(z => !z.dead && Math.abs((z.y || 0) - (P.y || 0)) < (o ? 2.6 : 1.6)).map(z => ({ z, d: Math.hypot(z.x - P.x, z.z - P.z) })).filter(o => o.d < W.range * (o.z.brute ? 1.2 : 1)).sort((a, b) => a.d - b.d);
+    for (const { z, d: dist } of zs) {
+      if (o && d) {
+        if (!rayZombie(o, d, z, W.range + 1.6)) {
+          const s = z.scale || 1, cx = z.x - o[0], cy = (z.y || 0) + 2.0 * s - o[1], cz = z.z - o[2], l = Math.hypot(cx, cy, cz) || 1;
+          if ((cx * d[0] + cy * d[1] + cz * d[2]) / l < Math.cos(W.arc)) continue;
+        }
+      } else {
+        const dot = ((z.x - P.x) * fx + (z.z - P.z) * fz) / (dist || 1);
+        if (dot < Math.cos(W.arc)) continue;
+      }
       this.damageZombie(z, W.dmg * S.melee, P, { melee: true, via: 'melee' });
       if (!z.dead && !z.brute) { z.x += fx * 1.4; z.z += fz * 1.4; this.nav.collide(z, ZOMBIE_R); z.atkCd = 0.5; }
       if (W.burn && !z.dead) z.burn = 3;

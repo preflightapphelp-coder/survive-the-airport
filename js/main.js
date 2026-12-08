@@ -5,7 +5,8 @@ import { Renderer } from './engine/renderer.js';
 import { buildMap } from './game/map.js';
 import { Nav } from './game/nav.js';
 import { View } from './game/view.js';
-import { ShooterCam } from './game/camera.js';
+import { ShooterCam, FirstPersonCam } from './game/camera.js';
+import { TouchControls } from './game/touch.js';
 import { Input } from './game/input.js';
 import { Sound } from './game/audio.js';
 import { Hud } from './game/hud.js';
@@ -27,15 +28,15 @@ const uid = () => 'p' + Math.random().toString(36).slice(2, 9);
 
 class App {
   constructor() {
-    this.settings = load(SETTINGS_KEY, { master: 0.8, music: 0.5, sfx: 0.85, sens: 1, camDist: 1, shadows: true, fps: false, intro: true });
+    this.settings = load(SETTINGS_KEY, { master: 0.8, music: 0.5, sfx: 0.85, sens: 1, camDist: 1, fov: 75, shadows: true, fps: false, intro: true });
     this.profile = load(PROFILE_KEY, { name: '', av: null });
     if (!this.profile.av) { this.profile.av = randomAv('A'); save(PROFILE_KEY, this.profile); }
     this.canvas = $('gl');
     try { this.R = new Renderer(this.canvas); }
     catch (e) { return this.fatal('Meadowfield Zombies needs WebGL2.\nPlease use a current desktop Chrome, Edge, Firefox or Safari.\n\n' + (e.message || e)); }
     this.sets = {};
-    this.cam = new ShooterCam();
-    this.input = new Input(this.canvas, this.settings); this.sound = new Sound(this.settings);
+    this.cam = new ShooterCam(); this.fpCam = new FirstPersonCam();   // 3e: Rounds keeps the shooter camera; Survival is first person
+    this.input = new Input(this.canvas, this.settings); this.touch = TouchControls.available() ? new TouchControls(this.input) : null; this.touchOn = false; this.sound = new Sound(this.settings);
     this.roundsHud = new Hud(this); this.survHud = new SurvHud(this);
     this.use('rounds');
     this.ses = null; this.screen = 'menu'; this.prevScreen = 'menu'; this.expectUnlock = false;
@@ -73,7 +74,7 @@ class App {
   fatal(msg) { const f = $('fatal'); f.textContent = msg; f.classList.remove('hidden'); }
   resize() {
     const dpr = Math.min(1.5, window.devicePixelRatio || 1);
-    this.R.resize(innerWidth, innerHeight, dpr); this.cam.setSize(innerWidth, innerHeight);
+    this.R.resize(innerWidth, innerHeight, dpr); this.cam.setSize(innerWidth, innerHeight); this.fpCam.setSize(innerWidth, innerHeight);
   }
 
   // ------------------------------------------------------------------ menus
@@ -116,7 +117,7 @@ class App {
     };
     const pct = (v) => Math.round(v * 100) + '%';
     rng('sMaster', 'master', pct); rng('sMusic', 'music', pct); rng('sSfx', 'sfx', pct);
-    rng('sSens', 'sens', (v) => v.toFixed(2) + '×'); rng('sCam', 'camDist', (v) => v.toFixed(2) + '×');
+    rng('sSens', 'sens', (v) => v.toFixed(2) + '×'); rng('sFov', 'fov', (v) => Math.round(v) + '°');   // 3e: the old camera-distance slider, now the first-person field of view
     $('sIntro').checked = S.intro !== false; $('sIntro').onchange = () => { S.intro = $('sIntro').checked; save(SETTINGS_KEY, S); };
     $('sShadows').checked = !!S.shadows; $('sShadows').onchange = () => { S.shadows = $('sShadows').checked; save(SETTINGS_KEY, S); };
     $('sFps').checked = !!S.fps; $('sFps').onchange = () => { S.fps = $('sFps').checked; save(SETTINGS_KEY, S); $('fps').classList.toggle('hidden', !S.fps); };
@@ -284,14 +285,15 @@ class App {
   }
 
   // hand-off: pull the camera out of the survivor's eyes into the normal game camera
-  blendCam(dt) {
-    const B = this.blend, c = this.cam; B.t += dt;
+  blendCam(dt, c = this.cam) {
+    const B = this.blend; B.t += dt;
     const u = Math.min(1, B.t / B.dur), k = u * u * (3 - 2 * u), L = (a, b) => a + (b - a) * k;
-    const eT = [c.tx, c.ty + 1.5, c.tz], f = B.from;
+    // 3e: Survival's first-person camera is already at the survivor's eyes: blend straight into it (no lift)
+    const eT = c.fp ? [c.eye[0] + c.look3[0], c.eye[1] + c.look3[1], c.eye[2] + c.look3[2]] : [c.tx, c.ty + 1.5, c.tz], f = B.from;
     const eye = [0, 1, 2].map(i => L(f.eye[i], c.eye[i])), tgt = [0, 1, 2].map(i => L(f.target[i], eT[i]));
     // lift the path a little so the camera arcs up and out instead of going through the slide
-    eye[1] += Math.sin(k * Math.PI) * 6;
-    c.vp = mul(perspective(L(f.fov, c.fov), c.w / c.h, L(0.12, 2), L(5200, 900)), lookAt(eye, tgt, [0, 1, 0]));
+    if (!c.fp) eye[1] += Math.sin(k * Math.PI) * 6;
+    c.vp = mul(perspective(L(f.fov, c.fov * (c.zoom || 1)), c.w / c.h, L(0.12, c.fp ? c.near : 2), L(5200, 900)), lookAt(eye, tgt, [0, 1, 0]));
     c.ivp = invert(c.vp);
     if (u >= 1) { this.blend = null; if (this.cine) this.cine.finish(); }
   }
@@ -301,12 +303,16 @@ class App {
     const dt = Math.min(0.05, Math.max(0.001, (t - this.last) / 1000)); this.last = t;
     if ((window.devicePixelRatio || 1) !== this.dpr0) { this.dpr0 = window.devicePixelRatio || 1; this.resize(); }   // moved to another monitor / zoomed this.lastFrame = performance.now(); this.lastSim = this.lastFrame;
     const inp = this.input;
+    if (this.ses && this.ses.survival) inp.poll(dt);   // 3e: gamepad (Survival only; Rounds is unchanged)
+    else { inp.fpLook = false; if (inp.padPrev.length) inp.padRelease(); }
+    const touchOn = !!(this.touch && this.ses && this.ses.survival && this.screen === null);
+    if (this.touch && touchOn !== this.touchOn) { this.touchOn = touchOn; this.touch.show(touchOn); }
     try {
       if (this.cine && !this.ses) {   // the opening cutscene
         if (inp.pressed('Escape')) { this.cine.skip(); inp.hit.delete('Escape'); }
         this.cine.update(dt);
         if (!this.ses) { this.cine.draw(dt); $('clickTo').classList.add('hidden'); }
-        else this.cam.compute(t / 1000);
+        else (this.ses.cam || this.cam).compute(t / 1000, dt);
       }
       if (this.ses) {
         if (this.cine) { this.cine.update(dt); if (this.cine.done && !this.blend) this.cine = null; }
@@ -344,14 +350,16 @@ class App {
         ses.update(dt);
         if (this.ses === ses) {
           // the camera is settled once, before anything (HUD markers, the frame) reads it
-          this.cam.compute(t / 1000);
-          if (this.blend) this.blendCam(dt);
+          const cam = ses.cam || this.cam;
+          cam.compute(t / 1000, dt);
+          if (this.blend) this.blendCam(dt, cam);
           this.hud.update(ses, dt);
           const o = ses.survival ? ses.drawOpts() : { shadows: this.settings.shadows };
           if (ses.survival) o.shadows = o.shadows && this.settings.shadows;
-          o.hideMe = !!(this.blend && this.blend.t < 0.55);
-          this.view.draw(ses.world, this.cam, ses.myId, dt, o);
-          $('clickTo').classList.toggle('hidden', !(this.screen === null && !inp.locked && !inp.lockFailed));
+          o.hideMe = !!(o.hideMe || (this.blend && this.blend.t < 0.55));
+          if (this.blend && o.vm) o.vm = [];   // no hands until the hand-off is done
+          this.view.draw(ses.world, cam, ses.myId, dt, o);
+          $('clickTo').classList.toggle('hidden', !(this.screen === null && !inp.locked && !inp.lockFailed && !this.touch));
         }
       } else if (!this.cine) {
         // menu backdrop: a slow drift over the dusk apron
