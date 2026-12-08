@@ -10,6 +10,7 @@ import { buildingAt } from './map.js';
 import { buildAirliner, AIR, deployM } from './airliner.js';
 import { pieceMesh, doorLeafMesh, flameMesh, waterMesh, toolMesh, bagMesh, cartMesh, seatsMesh } from './survmodels.js';
 import { PIECES, PIECE_ORDER, ITEMS } from './items.js';
+import { gunMesh } from './guns.js';
 
 // split a big static mesh into square chunks (by triangle centre) so far-away parts can be skipped
 function chunkMB(mb, size) {
@@ -27,96 +28,8 @@ function chunkMB(mb, size) {
 function bboxMB(mb) { let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (let i = 0; i < mb.p.length; i += 3) { x0 = Math.min(x0, mb.p[i]); x1 = Math.max(x1, mb.p[i]); z0 = Math.min(z0, mb.p[i + 2]); z1 = Math.max(z1, mb.p[i + 2]); } return { x0, x1, z0, z1 }; }
 
 // ------------------------------------------------------------------ models
-export function gunMesh(key) {
-  // Gun frame: grip at the origin, barrel toward +z, y up. Built from many small parts so it reads at a glance.
-  const m = new MB(), metal = '#2B2E33', dark = '#1A1C20', steel = '#5A6068', tan = '#B59A6A', wood = '#7A5534', od = '#4B5A3A';
-  const tg = (z, y = -0.22) => { m.box(0, y - 0.18, z + 0.05, 0.08, 0.04, 0.5, dark); m.box(0, y - 0.18, z + 0.28, 0.08, 0.2, 0.04, dark); m.box(0, y - 0.1, z + 0.12, 0.05, 0.16, 0.04, steel, { rx: 0.3 }); };   // trigger guard + trigger
-  const grip = (z, c = dark, ang = -0.25) => { m.box(0, -0.62, z, 0.24, 0.58, 0.32, c, { rx: ang }); for (let k = 0; k < 4; k++) m.box(0, -0.58 + k * 0.12, z - 0.17 - k * 0.03, 0.26, 0.04, 0.03, shade(c, 1.4), { rx: ang }); };
-  const rail = (z0, z1, y) => { m.box(0, y, (z0 + z1) / 2, 0.16, 0.06, z1 - z0, dark); for (let z = z0 + 0.06; z < z1; z += 0.14) m.box(0, y + 0.06, z, 0.17, 0.05, 0.06, metal); };
-  const ironSights = (zr, zf, y) => { m.box(0, y, zr, 0.16, 0.16, 0.1, dark); m.box(0.05, y + 0.16, zr, 0.04, 0.08, 0.06, dark); m.box(-0.05, y + 0.16, zr, 0.04, 0.08, 0.06, dark); m.box(0, y, zf, 0.06, 0.24, 0.06, dark); m.sph(0, y + 0.26, zf, 0.05, 0.05, 0.05, '#E8F04A', { emi: 1.2, tiny: true }); };
-  const barrel = (z0, len, d = 0.13, c = dark) => m.cyl(0, 0.08, z0 + len / 2, d, len, c, { axis: 'z', seg: 8 });
-  const brake = (z, d = 0.2) => { m.cyl(0, 0.08, z, d, 0.36, metal, { axis: 'z', seg: 8 }); for (const k of [-0.08, 0.06]) m.box(0, 0.08, z + k, d + 0.04, 0.05, 0.05, dark); };
-  const scope = (z, y, len = 1.2) => { m.cyl(0, y, z, 0.24, len, dark, { axis: 'z', seg: 10 }); m.cyl(0, y, z + len / 2 - 0.1, 0.34, 0.3, dark, { axis: 'z', seg: 10 }); m.cyl(0, y, z - len / 2 + 0.08, 0.3, 0.22, dark, { axis: 'z', seg: 10 }); m.cyl(0, y, z + len / 2 + 0.06, 0.28, 0.04, '#7FB6DE', { axis: 'z', seg: 10, emi: 0.7 }); m.cyl(0, y + 0.16, z, 0.12, 0.14, metal, { seg: 8 }); m.cyl(0.16, y, z, 0.12, 0.12, metal, { axis: 'x', seg: 8 }); for (const k of [-0.3, 0.3]) m.box(0, y - 0.2, z + k, 0.14, 0.14, 0.12, metal); };
-  switch (key) {
-    case 'pistol':
-      m.box(0, -0.05, 0.3, 0.24, 0.2, 0.95, '#3A3D42');                    // frame
-      m.box(0, 0.12, 0.34, 0.26, 0.26, 1.02, metal);                       // slide
-      for (let k = 0; k < 5; k++) m.box(0, 0.14, -0.08 + k * 0.07, 0.27, 0.2, 0.03, dark);   // rear serrations
-      m.box(0.13, 0.17, 0.42, 0.02, 0.1, 0.22, dark);                       // ejection port
-      m.cyl(0, 0.1, 0.86, 0.1, 0.06, dark, { axis: 'z', seg: 8 });          // muzzle
-      m.box(0, -0.12, 0.7, 0.18, 0.05, 0.28, dark);                         // accessory rail
-      ironSights(-0.08, 0.76, 0.25); tg(0.08, -0.1); grip(-0.02, '#3A3D42', -0.2);
-      m.box(0, -0.94, -0.12, 0.26, 0.08, 0.36, dark, { rx: -0.2 });        // mag base
-      m.box(0, 0.32, -0.1, 0.08, 0.1, 0.08, dark);                          // hammer
-      break;
-    case 'smg':
-      m.box(0, 0, 0.35, 0.3, 0.38, 1.3, metal);                             // receiver
-      m.box(0, 0.22, 0.35, 0.26, 0.08, 1.2, '#3A3D42');
-      m.box(0.16, 0.08, 0.35, 0.02, 0.14, 0.34, dark);                      // ejection port
-      m.box(-0.16, 0.12, 0.7, 0.06, 0.06, 0.3, steel);                      // charging handle
-      rail(-0.1, 0.9, 0.29); ironSights(-0.1, 0.9, 0.29);
-      m.box(0, -0.55, 0.55, 0.2, 0.62, 0.26, dark, { rx: 0.08 }); m.box(0, -0.88, 0.58, 0.24, 0.08, 0.3, metal);   // mag
-      tg(0.1); grip(-0.05);
-      m.box(0, -0.25, 1.0, 0.14, 0.3, 0.14, dark, { rx: -0.2 });            // fore grip
-      barrel(1.0, 0.45); m.cyl(0, 0.08, 1.5, 0.22, 0.5, dark, { axis: 'z', seg: 8 }); for (let k = 0; k < 4; k++) m.cyl(0, 0.08, 1.32 + k * 0.12, 0.24, 0.03, steel, { axis: 'z', seg: 8 });   // suppressor
-      m.box(0, 0.02, -0.55, 0.08, 0.08, 0.7, steel); m.box(0, -0.1, -0.55, 0.08, 0.08, 0.7, steel); m.box(0, -0.06, -0.92, 0.1, 0.42, 0.1, dark);   // folding wire stock
-      m.box(0.16, -0.05, 0.05, 0.03, 0.06, 0.1, '#D9443A');                 // selector
-      break;
-    case 'shotgun':
-      m.box(0, -0.02, 0.15, 0.3, 0.42, 1.0, metal);                         // receiver
-      m.box(0.16, 0.06, 0.25, 0.02, 0.18, 0.4, dark);                       // loading/ejection port
-      barrel(0.65, 2.3, 0.18, metal); m.cyl(0, -0.12, 1.5, 0.15, 1.8, dark, { axis: 'z', seg: 8 });   // barrel + mag tube
-      m.cyl(0, 0.08, 2.75, 0.22, 0.12, dark, { axis: 'z', seg: 8 });
-      m.box(0, -0.14, 1.25, 0.32, 0.3, 0.9, wood); for (let k = 0; k < 6; k++) m.box(0, -0.14, 0.86 + k * 0.16, 0.34, 0.32, 0.04, shade(wood, 0.7));   // pump with grooves
-      m.box(0, 0.32, 0.1, 0.06, 0.04, 2.4, dark); m.sph(0, 0.36, 2.7, 0.06, 0.06, 0.06, '#F0C53A', { emi: 1, tiny: true });   // vent rib + bead
-      tg(0.0); grip(-0.15, wood, -0.35);
-      m.box(0, -0.18, -0.78, 0.28, 0.42, 1.1, wood, { rx: 0.12 }); m.box(0, -0.25, -1.36, 0.3, 0.6, 0.1, dark, { rx: 0.12 });   // stock + recoil pad
-      for (let k = 0; k < 4; k++) m.cyl(0.17, -0.2, -0.6 + k * 0.18, 0.1, 0.06, '#C9473B', { axis: 'x', seg: 6 });   // side saddle shells
-      m.box(0, -0.42, 1.95, 0.05, 0.08, 0.05, steel); m.box(0, -0.42, -1.1, 0.05, 0.08, 0.05, steel);   // sling swivels
-      break;
-    case 'rifle':
-      m.box(0, -0.05, 0.3, 0.3, 0.36, 1.1, tan);                            // lower
-      m.box(0, 0.18, 0.4, 0.28, 0.2, 1.3, tan);                             // upper
-      m.box(0.15, 0.12, 0.35, 0.02, 0.14, 0.4, dark); m.cyl(0.17, 0.1, 0.1, 0.12, 0.12, dark, { axis: 'x', seg: 6 });   // port + forward assist
-      m.box(0, 0.28, -0.32, 0.22, 0.06, 0.18, dark);                        // charging handle
-      rail(-0.2, 1.05, 0.31);
-      m.box(0, 0.48, 0.25, 0.2, 0.22, 0.34, dark); m.box(0, 0.5, 0.42, 0.18, 0.16, 0.04, '#E8473A', { emi: 1.4 });   // red-dot optic
-      m.box(0, 0.08, 1.45, 0.3, 0.32, 0.9, '#8A7A5A'); for (let k = 0; k < 4; k++) m.box(0.16, 0.08, 1.12 + k * 0.22, 0.02, 0.1, 0.12, dark);   // handguard with vents
-      barrel(1.9, 0.6); brake(2.3);
-      m.box(0, 0.4, 1.8, 0.06, 0.24, 0.06, dark);                           // front sight post
-      m.box(0, -0.56, 0.5, 0.22, 0.6, 0.3, dark, { rx: 0.28 }); m.box(0, -0.86, 0.6, 0.24, 0.06, 0.32, metal, { rx: 0.28 });   // curved mag
-      tg(0.0); grip(-0.12);
-      m.box(0, 0.05, -0.55, 0.14, 0.14, 0.5, dark); m.box(0, -0.02, -0.95, 0.26, 0.42, 0.5, tan); m.box(0, -0.04, -1.22, 0.28, 0.46, 0.06, dark);   // buffer tube + stock
-      m.box(0, -0.2, 1.2, 0.14, 0.3, 0.16, dark, { rx: -0.15 });            // vertical grip
-      m.box(0.16, -0.02, 0.05, 0.03, 0.06, 0.1, '#D9443A');
-      break;
-    case 'dmr':
-      m.box(0, -0.05, 0.35, 0.3, 0.38, 1.4, od); m.box(0, 0.17, 0.4, 0.27, 0.12, 1.5, od);
-      m.box(0.16, 0.1, 0.35, 0.02, 0.12, 0.4, dark); m.box(0.18, 0.1, 0.05, 0.14, 0.06, 0.06, steel);   // bolt
-      rail(-0.3, 1.1, 0.25); scope(0.35, 0.62, 1.5);
-      m.box(0, 0.06, 1.6, 0.28, 0.3, 1.0, od); for (let k = 0; k < 5; k++) m.box(-0.15, 0.06, 1.2 + k * 0.2, 0.02, 0.12, 0.1, dark);
-      barrel(2.1, 1.3, 0.12); brake(3.35, 0.18);
-      for (const sd of [-1, 1]) m.box(sd * 0.12, -0.4, 1.95, 0.04, 0.6, 0.05, dark, { rz: sd * 0.35 });   // bipod
-      m.box(0, -0.5, 0.55, 0.22, 0.48, 0.32, dark); m.box(0, -0.76, 0.55, 0.24, 0.05, 0.34, metal);
-      tg(0.0); grip(-0.12, dark, -0.3);
-      m.box(0, -0.12, -0.8, 0.28, 0.5, 1.1, od); m.box(0, 0.16, -0.75, 0.24, 0.12, 0.5, dark); m.box(0, -0.15, -1.38, 0.3, 0.6, 0.08, dark);   // stock, cheek rest, pad
-      break;
-    case 'lmg':
-      m.box(0, -0.05, 0.35, 0.42, 0.5, 1.6, '#3A3F46');                      // receiver
-      m.box(0, 0.26, 0.15, 0.4, 0.14, 0.9, metal); m.box(0, 0.34, -0.25, 0.32, 0.06, 0.14, dark);   // feed cover + latch
-      rail(0.65, 1.15, 0.24); ironSights(-0.2, 2.6, 0.26);
-      m.box(0, -0.05, 1.5, 0.36, 0.38, 0.9, dark); for (let k = 0; k < 5; k++) m.cyl(0.19, -0.05, 1.15 + k * 0.17, 0.1, 0.03, metal, { axis: 'x', seg: 6 });   // heat shield with holes
-      barrel(1.9, 0.9, 0.16); m.cyl(0, 0.08, 2.9, 0.22, 0.3, metal, { axis: 'z', seg: 6 });
-      m.box(0, 0.32, 1.3, 0.08, 0.16, 0.5, dark, { rx: 0.4 });               // carry handle
-      m.box(0.32, -0.55, 0.3, 0.42, 0.6, 0.7, '#5A5030'); m.box(0.32, -0.25, 0.3, 0.44, 0.05, 0.72, '#4A4228');   // ammo box
-      for (let k = 0; k < 6; k++) m.box(0.2, -0.12 + k * 0.05, 0.25 + k * 0.02, 0.14, 0.04, 0.1, '#C9A54A');   // belt links
-      tg(0.0); grip(-0.12);
-      for (const sd of [-1, 1]) m.box(sd * 0.18, -0.5, 2.3, 0.05, 0.8, 0.06, dark, { rz: sd * 0.4 });   // bipod
-      m.box(0, -0.12, -0.75, 0.32, 0.5, 0.9, '#3A3F46'); m.box(0, -0.15, -1.22, 0.34, 0.58, 0.08, dark);
-      break;
-  }
-  return m;
-}
+// build 3g: the guns are built in guns.js (sculpted, every part attached); re-exported here for the gallery
+export { gunMesh };
 const SKINS = ['#7FA06A', '#8FA77C', '#9BA382', '#6E8C64', '#A3A08C', '#7D946F'];
 const LOOKS = [
   { top: '#D07A3A', legs: '#3E4F6E', extra: 'traveler' },   // traveler

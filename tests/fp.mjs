@@ -25,9 +25,10 @@ ok(Math.abs(s2.yaw - s.yaw) > 0.5 && s2.pitch > 0.1, `looking turns the view (ya
 ok(Math.abs(((s2.pyaw - (s2.yaw + Math.PI)) % (2 * Math.PI) + 3 * Math.PI) % (2 * Math.PI) - Math.PI) < 0.05, 'the body faces where you look');
 await page.evaluate(() => { __mfz.ses.cam.pitch = 0; __mfz.ses.cam.yaw = -Math.PI / 2 - 0.4; });   // away from the plane, then W
 // moving: W goes where you look
-const p0 = (await st()).P; await page.keyboard.down('KeyW'); await page.waitForTimeout(600); await page.keyboard.up('KeyW');
+const p0 = (await st()).P; await page.keyboard.down('KeyW'); await page.waitForTimeout(1000); await page.keyboard.up('KeyW');   // (a full second: software-rendered frames are slow)
 const s3 = await st(); const mv = [s3.P[0] - p0[0], s3.P[2] - p0[2]], fw = [-Math.sin(s3.yaw), -Math.cos(s3.yaw)];
 ok((mv[0] * fw[0] + mv[1] * fw[1]) / (Math.hypot(...mv) || 1) > 0.9 && Math.hypot(...mv) > 2, `W walks the way you look (moved ${mv.map(v => v.toFixed(1))})`);
+await page.evaluate((p) => { const P = __mfz.ses.me; P.x = p[0]; P.z = p[2]; }, p0);   // back to the start, so the next checks have the same open view
 // own body hidden, arms on screen
 const vm = await page.evaluate(() => { const s = __mfz.ses, o = s.drawOpts(); return { hide: o.hideMe, vm: o.vm.length, fp: o.fp }; });
 ok(vm.hide && vm.fp && vm.vm >= 1, `own body hidden, ${vm.vm} first-person view-model pieces`);

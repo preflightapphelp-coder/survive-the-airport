@@ -6,6 +6,7 @@ import { MB } from '../engine/mesh.js';
 import { trs, mul, invert } from '../engine/math.js';
 import { SKIN, SHIRT, cleanAv } from '../render/avatar.js';
 import { WEAPONS } from './defs.js';
+import { SIGHT_Y } from './guns.js';
 
 const PI = Math.PI;
 const lerp = (a, b, k) => a + (b - a) * k;
@@ -67,7 +68,7 @@ export class ViewModel {
       const WD = WEAPONS[hk.D.gun], rec = Math.max(0, P.shotT || 0) / 0.09;
       const rl = P.reloadT > 0 ? Math.sin(Math.min(1, 1 - P.reloadT / (WD.reload || 1.5)) * PI) : 0;
       const ads = !!P.ads && !sprint;
-      let g = ads ? [0, -0.135, -0.55] : [0.27, -0.29, -0.7];
+      let g = ads ? [0, -(SIGHT_Y[hk.D.gun] ?? 0.3375) * 0.4, -0.55] : [0.27, -0.29, -0.7];   // 3g: the gun's own sight line on the crosshair
       g = [g[0] + (sprint ? 0.12 : 0), g[1] - (sprint ? 0.12 : 0) - rl * 0.28, g[2] + rec * 0.09];
       const G = mul(mul(Cw, trs(g[0] + off[0], g[1] + off[1], g[2] + off[2], PI + (sprint ? 0.55 : 0) - rl * 0.25, -rec * 0.12 + rl * 0.35 + (sprint ? 0.25 : 0), rl * 0.5)), trs(0, 0, 0, 0, 0, 0, 0.4, 0.4, 0.4));
       const P3 = (x, y, z) => [G[0] * x + G[4] * y + G[8] * z + G[12], G[1] * x + G[5] * y + G[9] * z + G[13], G[2] * x + G[6] * y + G[10] * z + G[14]];
